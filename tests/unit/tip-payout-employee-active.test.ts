@@ -94,6 +94,19 @@ describe('isEmployeeActiveForWeek', () => {
     expect(isEmployeeActiveForWeek(terminated, '2026-11-30')).toBe(false);
   });
 
+  // Regression: Reactivate (toggleEmployeeActive) used to only flip
+  // is_active back to true, leaving a stale termination_date in place. A
+  // plain is_active-OR-covered check would include this row for every
+  // future week on the client while the server's unconditional cap still
+  // excludes it — a mismatch that showed up as a permanently stuck "Save
+  // and refresh this week" approval error no refresh could fix. Reactivate
+  // now also clears termination_date, but the predicate itself must still
+  // treat a stale date as authoritative in case one is ever reintroduced.
+  it('excludes a reactivated (is_active: true) employee from a week after a still-set termination date', () => {
+    const staleDate = emp({ is_active: true, termination_date: '2026-11-25' });
+    expect(isEmployeeActiveForWeek(staleDate, '2026-11-30')).toBe(false);
+  });
+
   it('excludes an old-style deactivated employee with no termination date, same as isEmployeeActive', () => {
     expect(isEmployeeActiveForWeek(emp({ is_active: false }), '2026-11-23')).toBe(false);
   });

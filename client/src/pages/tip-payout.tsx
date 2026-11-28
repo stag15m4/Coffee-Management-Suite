@@ -302,9 +302,15 @@ export default function TipPayout() {
   const toggleEmployeeActive = async (employeeId: string, newActiveStatus: boolean) => {
     if (!tenant?.id) return;
     try {
+      // Reactivating also clears any termination date — a stale past date
+      // left behind would otherwise keep capping them out of future weeks
+      // (termination_date is authoritative once set, see
+      // isEmployeeActiveForWeek), silently undoing "Reactivate".
+      const payload: { is_active: boolean; termination_date?: null } = { is_active: newActiveStatus };
+      if (newActiveStatus) payload.termination_date = null;
       const { error } = await supabase
         .from('tip_employees')
-        .update({ is_active: newActiveStatus })
+        .update(payload)
         .eq('id', employeeId)
         .eq('tenant_id', tenant.id);
       if (error) throw error;
