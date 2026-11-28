@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { isEmployeeActive, isEmployeeTipEligible, TipEmployee } from '../../client/src/components/tip-payout/types';
+import {
+  isEmployeeActive,
+  isEmployeeActiveForWeek,
+  isEmployeeTipEligible,
+  TipEmployee,
+} from '../../client/src/components/tip-payout/types';
 
 const emp = (overrides: Partial<TipEmployee> = {}): TipEmployee => ({
   id: overrides.id ?? 'e1',
@@ -67,5 +72,42 @@ describe('the active-employee list loadEmployees() builds', () => {
   it('filtering with isEmployeeActive keeps null-active employees, excludes only explicit false', () => {
     const fixed = roster.filter(isEmployeeActive);
     expect(fixed.map((e) => e.name).sort()).toEqual(['Active Andy', 'Isabella', 'Lauren']);
+  });
+});
+
+describe('isEmployeeActiveForWeek', () => {
+  // Client-side mirror of the SQL condition in POST /api/tip-payouts/
+  // calculate and /approve (tested directly in tests/unit/
+  // tip-employee-termination-sql.test.ts) — drives which employees still
+  // show up in the weekly hours dropdown.
+  it('treats a plain active employee as active for any week', () => {
+    expect(isEmployeeActiveForWeek(emp({ is_active: true }), '2026-11-30')).toBe(true);
+  });
+
+  it('keeps a terminated-and-deactivated employee active for the week containing their last day', () => {
+    const terminated = emp({ is_active: false, termination_date: '2026-11-25' });
+    expect(isEmployeeActiveForWeek(terminated, '2026-11-23')).toBe(true);
+  });
+
+  it('excludes a terminated-and-deactivated employee from a week after their last day', () => {
+    const terminated = emp({ is_active: false, termination_date: '2026-11-25' });
+    expect(isEmployeeActiveForWeek(terminated, '2026-11-30')).toBe(false);
+  });
+
+  // Regression: Reactivate (toggleEmployeeActive) used to only flip
+  // is_active back to true, leaving a stale termination_date in place. A
+  // plain is_active-OR-covered check would include this row for every
+  // future week on the client while the server's unconditional cap still
+  // excludes it — a mismatch that showed up as a permanently stuck "Save
+  // and refresh this week" approval error no refresh could fix. Reactivate
+  // now also clears termination_date, but the predicate itself must still
+  // treat a stale date as authoritative in case one is ever reintroduced.
+  it('excludes a reactivated (is_active: true) employee from a week after a still-set termination date', () => {
+    const staleDate = emp({ is_active: true, termination_date: '2026-11-25' });
+    expect(isEmployeeActiveForWeek(staleDate, '2026-11-30')).toBe(false);
+  });
+
+  it('excludes an old-style deactivated employee with no termination date, same as isEmployeeActive', () => {
+    expect(isEmployeeActiveForWeek(emp({ is_active: false }), '2026-11-23')).toBe(false);
   });
 });

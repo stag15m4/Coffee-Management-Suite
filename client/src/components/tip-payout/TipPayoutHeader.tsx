@@ -22,6 +22,7 @@ interface TipPayoutHeaderProps {
   onToggleEmployeeActive: (employeeId: string, newStatus: boolean) => void;
   onToggleTipEligible: (employeeId: string, newStatus: boolean) => void;
   onUpdateEmployeeEmail: (employeeId: string, email: string) => void;
+  onUpdateEmployeeTerminationDate: (employeeId: string, date: string) => void;
   dialogOpen: boolean;
   onDialogOpenChange: (open: boolean) => void;
 }
@@ -43,6 +44,7 @@ export function TipPayoutHeader({
   onToggleEmployeeActive,
   onToggleTipEligible,
   onUpdateEmployeeEmail,
+  onUpdateEmployeeTerminationDate,
   dialogOpen,
   onDialogOpenChange,
 }: TipPayoutHeaderProps) {
@@ -158,7 +160,9 @@ export function TipPayoutHeader({
                                   className="text-xs px-2 py-0.5 rounded flex-shrink-0"
                                   style={{ backgroundColor: colors.creamDark, color: colors.brownLight }}
                                 >
-                                  Inactive
+                                  {emp.termination_date
+                                    ? `Terminated ${new Date(`${emp.termination_date}T00:00:00`).toLocaleDateString()}`
+                                    : 'Inactive'}
                                 </span>
                               )}
                             </div>
@@ -211,6 +215,25 @@ export function TipPayoutHeader({
                             aria-label={`Email for ${emp.name}`}
                             data-testid={`input-employee-email-${emp.id}`}
                           />
+                          <div className="flex items-center gap-2">
+                            <Label
+                              htmlFor={`termination-date-${emp.id}`}
+                              className="text-xs whitespace-nowrap"
+                              style={{ color: colors.brownLight }}
+                            >
+                              Termination date
+                            </Label>
+                            <Input
+                              id={`termination-date-${emp.id}`}
+                              type="date"
+                              defaultValue={emp.termination_date || ''}
+                              onChange={(e) => onUpdateEmployeeTerminationDate(emp.id, e.target.value)}
+                              className="h-8 text-sm w-40"
+                              style={{ backgroundColor: colors.white, borderColor: colors.creamDark }}
+                              aria-label={`Termination date for ${emp.name}`}
+                              data-testid={`input-employee-termination-date-${emp.id}`}
+                            />
+                          </div>
                         </div>
                       );
                     })}
