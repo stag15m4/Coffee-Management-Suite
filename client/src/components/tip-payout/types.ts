@@ -8,6 +8,7 @@ export interface TipEmployee {
   tip_eligible: boolean | null;
   user_profile_id?: string | null;
   email?: string | null;
+  termination_date?: string | null;
 }
 
 // Helper to treat null as active (true)
@@ -15,6 +16,14 @@ export const isEmployeeActive = (emp: TipEmployee) => emp.is_active !== false;
 
 // Helper to treat null as eligible (true) — backward compat for existing records
 export const isEmployeeTipEligible = (emp: TipEmployee) => emp.tip_eligible !== false;
+
+// An employee still counts for a given (Monday-keyed) week if they're
+// active, OR if their termination date falls on/after that Monday — so the
+// partial week containing their last day still counts even after they've
+// been deactivated. Mirrors the WHERE clause in POST /api/tip-payouts/
+// calculate and /approve; keep both in sync if this logic ever changes.
+export const isEmployeeActiveForWeek = (emp: TipEmployee, weekKey: string): boolean =>
+  isEmployeeActive(emp) || (!!emp.termination_date && emp.termination_date >= weekKey);
 
 export interface WeeklyTipData {
   id?: string;

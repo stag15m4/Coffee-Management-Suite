@@ -1211,6 +1211,7 @@ export function registerAlfredRoutes(app: Express): void {
                te.name AS employee_name,
                te.tip_eligible,
                te.is_active,
+               to_char(te.termination_date, 'YYYY-MM-DD') AS termination_date,
                teh.hours
         FROM tip_employee_hours teh
         JOIN tip_employees te ON te.id = teh.employee_id

@@ -1,5 +1,5 @@
 import { getErrorMessage } from '@/lib/utils';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase-queries';
 import { useAppResume } from '@/hooks/use-app-resume';
@@ -16,7 +16,7 @@ import {
   TipEmployee,
   ImportedHours,
   UnmatchedEntry,
-  isEmployeeActive,
+  isEmployeeActiveForWeek,
   isEmployeeTipEligible,
 } from '@/components/tip-payout/types';
 import {
@@ -56,7 +56,6 @@ export default function TipPayout() {
   const companyName = branding?.company_name || displayName || 'Coffee Co.';
 
   // Core data state
-  const [employees, setEmployees] = useState<TipEmployee[]>([]);
   const [weekKey, setWeekKeyRaw] = useState(() => {
     return (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('tip-payout-weekKey')) || getMonday();
   });
@@ -88,6 +87,14 @@ export default function TipPayout() {
 
   // Employee management
   const [allEmployees, setAllEmployees] = useState<TipEmployee[]>([]);
+  // Active for the currently-viewed week — includes someone terminated
+  // mid-week whose termination date still covers this week, so their
+  // partial-week hours remain enterable/correctable even after they've
+  // been deactivated for future weeks.
+  const employees = useMemo(
+    () => allEmployees.filter((e) => isEmployeeActiveForWeek(e, weekKey)),
+    [allEmployees, weekKey]
+  );
   const [showInactive, setShowInactive] = useState(false);
   const [newEmployeeName, setNewEmployeeName] = useState('');
   const [newEmployeeEmail, setNewEmployeeEmail] = useState('');
@@ -125,18 +132,14 @@ export default function TipPayout() {
       const { data, error } = await supabase.from('tip_employees').select('*').eq('tenant_id', tenant.id).order('name');
       if (error) throw error;
       const all = data || [];
+      // isEmployeeActiveForWeek treats is_active === null as active (older
+      // rows predate the column being consistently set — server code
+      // elsewhere, e.g. squareService's employee matching, already does the
+      // same) and also keeps someone whose termination date still covers
+      // the viewed week. `employees` (the week-scoped derived list used by
+      // the hours dropdown and timeclock-import matching) is computed from
+      // `allEmployees` below, not set directly here.
       setAllEmployees(all);
-      // isEmployeeActive treats is_active === null as active (older rows
-      // predate the column being consistently set — server code elsewhere,
-      // e.g. squareService's employee matching, already does the same).
-      // A plain `employee.is_active` truthy check silently drops those rows
-      // from this active list, so they vanish from the weekly hours dropdown
-      // and timeclock-import matching (both built from `employees`, not
-      // `allEmployees`) while still showing as "active" — no Inactive badge
-      // — in Manage Employees, which uses the same helper. That combination
-      // is exactly what makes it look like an employee is missing rather
-      // than deactivated.
-      setEmployees(all.filter(isEmployeeActive));
     } catch (error: unknown) {
       console.error('Error loading employees:', error);
       toast({ title: 'Error loading employees', description: getErrorMessage(error), variant: 'destructive' });
@@ -267,6 +270,32 @@ export default function TipPayout() {
       loadEmployees();
     } catch (error: unknown) {
       toast({ title: 'Error updating email', description: getErrorMessage(error), variant: 'destructive' });
+    }
+  };
+
+  const updateEmployeeTerminationDate = async (employeeId: string, terminationDate: string) => {
+    if (!tenant?.id) return;
+    try {
+      // Setting a date also deactivates them in the same update — a
+      // termination date with is_active still true isn't a state worth
+      // supporting, and the whole point is one action instead of two.
+      // Clearing the date does NOT auto-reactivate; that stays an explicit
+      // separate action via Reactivate, since they may be inactive for an
+      // unrelated reason.
+      const payload: { termination_date: string | null; is_active?: boolean } = {
+        termination_date: terminationDate || null,
+      };
+      if (terminationDate) payload.is_active = false;
+      const { error } = await supabase
+        .from('tip_employees')
+        .update(payload)
+        .eq('id', employeeId)
+        .eq('tenant_id', tenant.id);
+      if (error) throw error;
+      toast({ title: terminationDate ? 'Termination date set' : 'Termination date cleared' });
+      loadEmployees();
+    } catch (error: unknown) {
+      toast({ title: 'Error updating termination date', description: getErrorMessage(error), variant: 'destructive' });
     }
   };
 
@@ -829,6 +858,7 @@ export default function TipPayout() {
         onToggleEmployeeActive={toggleEmployeeActive}
         onToggleTipEligible={toggleTipEligible}
         onUpdateEmployeeEmail={updateEmployeeEmail}
+        onUpdateEmployeeTerminationDate={updateEmployeeTerminationDate}
         dialogOpen={manageDialogOpen}
         onDialogOpenChange={(open) => {
           setManageDialogOpen(open);

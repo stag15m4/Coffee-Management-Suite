@@ -154,13 +154,19 @@ export function registerTipRoutes(app: Express): void {
       }
 
       // 2. Fetch employee hours for the week from DB
+      //    A termination_date still counts its own week (week_key <= it)
+      //    even once is_active is flipped off, so a manager can deactivate
+      //    a terminated employee immediately without losing their rightful
+      //    share of the week containing their last day. See
+      //    isEmployeeActiveForWeek in client/src/components/tip-payout/types.ts.
       const hoursResult = await db.execute(sql`
         SELECT teh.employee_id, teh.hours, te.name AS employee_name, te.is_active, te.tip_eligible
         FROM tip_employee_hours teh
         JOIN tip_employees te ON te.id = teh.employee_id
         WHERE teh.tenant_id = ${tenantId}::uuid
           AND teh.week_key = ${weekKey}::date
-          AND te.is_active IS DISTINCT FROM false
+          AND (te.termination_date IS NULL OR teh.week_key <= te.termination_date)
+          AND (te.is_active IS DISTINCT FROM false OR te.termination_date IS NOT NULL)
           AND te.tip_eligible IS DISTINCT FROM false
         ORDER BY te.name
       `);
@@ -295,12 +301,17 @@ export function registerTipRoutes(app: Express): void {
         });
       }
 
+      // Same termination-aware condition as /calculate above — must match
+      // exactly, since this is the server-side re-verification the approval
+      // binds to.
       const hoursResult = await db.execute(sql`
         SELECT teh.employee_id, teh.hours, te.name
         FROM tip_employee_hours teh
         JOIN tip_employees te ON te.id = teh.employee_id AND te.tenant_id = teh.tenant_id
         WHERE teh.tenant_id = ${body.tenantId}::uuid AND teh.week_key = ${body.weekKey}::date
-          AND te.is_active IS DISTINCT FROM false AND te.tip_eligible IS DISTINCT FROM false
+          AND (te.termination_date IS NULL OR teh.week_key <= te.termination_date)
+          AND (te.is_active IS DISTINCT FROM false OR te.termination_date IS NOT NULL)
+          AND te.tip_eligible IS DISTINCT FROM false
         ORDER BY te.name, te.id
       `);
       const rows = hoursResult.rows as Array<{ employee_id: string; hours: string; name: string }>;
