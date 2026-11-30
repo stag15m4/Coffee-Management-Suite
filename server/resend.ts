@@ -301,7 +301,8 @@ export interface TipPayoutStatementEmailData {
   employeeEmail: string;
   employeeName: string;
   companyName: string;
-  weekRange: string;
+  /** e.g. "the week of 11/23 - 11/29/2026" or "the \"Holiday Market\" event on 12/6/2026" */
+  periodLabel: string;
   hours: number;
   payout: number;
 }
@@ -316,7 +317,7 @@ export async function sendTipPayoutStatementEmail(
       <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto;">
         <h2 style="color: #5D4037;">Tip Payout Statement</h2>
         <p>Hi ${escapeHtml(data.employeeName)},</p>
-        <p>Here's your approved tip payout for the week of ${escapeHtml(data.weekRange)}:</p>
+        <p>Here's your approved tip payout for ${escapeHtml(data.periodLabel)}:</p>
 
         <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
           <tbody>
@@ -344,7 +345,7 @@ export async function sendTipPayoutStatementEmail(
     const result = await client.emails.send({
       from: fromEmail,
       to: data.employeeEmail,
-      subject: `Tip Payout Statement — Week of ${data.weekRange}`,
+      subject: `Tip Payout Statement — ${data.periodLabel}`,
       html,
     });
 

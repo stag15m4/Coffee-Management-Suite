@@ -40,6 +40,7 @@ import { EmployeeHoursEntry } from '@/components/tip-payout/EmployeeHoursEntry';
 import { TeamHoursVerify } from '@/components/tip-payout/TeamHoursVerify';
 import { PayoutSummary } from '@/components/tip-payout/PayoutSummary';
 import { HistoricalExport } from '@/components/tip-payout/HistoricalExport';
+import { SpecialEvents } from '@/components/tip-payout/SpecialEvents';
 import { TimeclockImportDialog } from '@/components/tip-payout/TimeclockImportDialog';
 import { MoveWeekDialog } from '@/components/tip-payout/MoveWeekDialog';
 import { colors } from '@/lib/colors';
@@ -1000,6 +1001,17 @@ export default function TipPayout() {
                 />
               </>
             )}
+          </CardContent>
+        </Card>
+
+        <Card style={{ backgroundColor: colors.white, borderColor: colors.creamDark }}>
+          <CardContent className="p-5">
+            <SpecialEvents
+              colors={colors}
+              tenantId={tenant?.id || ''}
+              companyName={companyName}
+              allEmployees={allEmployees}
+            />
           </CardContent>
         </Card>
       </main>

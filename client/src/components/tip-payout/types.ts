@@ -102,6 +102,35 @@ export interface PayoutApprovalResult {
   employeeCount: number;
 }
 
+// A one-off tip pool tied to a specific special event (e.g. a holiday
+// market), split only among the employees who worked it -- see
+// SpecialEvents.tsx / server/routes/specialEvents.ts.
+export interface SpecialEvent {
+  id: string;
+  tenant_id: string;
+  name: string;
+  event_date: string;
+  start_time: string | null;
+  end_time: string | null;
+  cash_tips: number;
+  cc_tips: number;
+}
+
+export interface SpecialEventHoursRow {
+  id?: string;
+  tenant_id: string;
+  event_id: string;
+  employee_id: string;
+  hours: number;
+}
+
+export interface SpecialEventApproval {
+  event_id: string;
+  status: 'pending' | 'approved' | 'rejected';
+  total_pool: number;
+  employee_payouts: Array<{ employee_id: string; employee_name: string; hours: number; payout: number }>;
+}
+
 export interface Colors {
   gold: string;
   goldLight: string;

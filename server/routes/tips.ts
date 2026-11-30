@@ -525,7 +525,7 @@ export function registerTipRoutes(app: Express): void {
           employeeEmail: email,
           employeeName: employee.employee_name,
           companyName,
-          weekRange,
+          periodLabel: `the week of ${weekRange}`,
           hours: employee.hours,
           payout: employee.payout,
         });
