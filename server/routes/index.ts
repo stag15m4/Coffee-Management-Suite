@@ -5,6 +5,7 @@ import { registerKioskRoutes } from './kiosk';
 import { registerBillingRoutes } from './billing';
 import { registerResellerRoutes } from './reseller';
 import { registerTipRoutes } from './tips';
+import { registerSpecialEventRoutes } from './specialEvents';
 import { registerAlfredRoutes } from './alfred';
 import { registerConnecteamRoutes } from './connecteam';
 import { registerAuthBootstrapRoutes } from './auth-bootstrap';
@@ -22,6 +23,7 @@ export async function registerAllRouteModules(app: Express): Promise<void> {
   registerStaffAccessRoutes(app);
   registerKioskRoutes(app);
   registerTipRoutes(app);
+  registerSpecialEventRoutes(app);
   registerAlfredRoutes(app);
   registerConnecteamRoutes(app);
   registerAuthBootstrapRoutes(app);
