@@ -773,7 +773,44 @@ export default function TipPayout() {
       ]);
       if (hoursError) throw hoursError;
 
-      if (!weeklyData?.length) {
+      // Special events are a separate, date-scoped tip pool (not keyed by
+      // week) -- merged into the same report per the shop's own request,
+      // rather than shown as a second, competing number.
+      const eventsPromise = supabase
+        .from('special_events')
+        .select('*')
+        .eq('tenant_id', tenant.id)
+        .gte('event_date', historyStartDate)
+        .lte('event_date', historyEndDate)
+        .order('event_date');
+      const { data: specialEvents, error: eventsError } = await Promise.race([
+        eventsPromise,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Query timeout - please try again')), QUERY_TIMEOUT)
+        ),
+      ]);
+      if (eventsError) throw eventsError;
+
+      let specialEventHours: any[] = [];
+      if (specialEvents?.length) {
+        const eventHoursPromise = supabase
+          .from('special_event_hours')
+          .select('*, tip_employees(id, name)')
+          .in(
+            'event_id',
+            specialEvents.map((e) => e.id)
+          );
+        const { data: eventHoursData, error: eventHoursError } = await Promise.race([
+          eventHoursPromise,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Query timeout - please try again')), QUERY_TIMEOUT)
+          ),
+        ]);
+        if (eventHoursError) throw eventHoursError;
+        specialEventHours = eventHoursData || [];
+      }
+
+      if (!weeklyData?.length && !specialEvents?.length) {
         exportWindow.close();
         toast({ title: 'No data found in selected date range', variant: 'destructive' });
         setExportingHistory(false);
@@ -784,7 +821,15 @@ export default function TipPayout() {
       const endRange = new Date(historyEndDate + 'T00:00:00').toLocaleDateString('en-US');
 
       if (historyExportType === 'group') {
-        const html = buildHistoricalGroupHtml({ startRange, endRange, weeklyData, hoursData, allEmployees });
+        const html = buildHistoricalGroupHtml({
+          startRange,
+          endRange,
+          weeklyData,
+          hoursData,
+          allEmployees,
+          specialEvents,
+          specialEventHours,
+        });
         exportWindow.document.open();
         exportWindow.document.write(html);
         exportWindow.document.close();
@@ -805,6 +850,8 @@ export default function TipPayout() {
           hoursData,
           employeeId: historySelectedEmployee,
           allEmployees,
+          specialEvents,
+          specialEventHours,
         });
         exportWindow.document.open();
         exportWindow.document.write(html);

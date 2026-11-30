@@ -125,9 +125,19 @@ export function aggregateHoursByEmployee(
 
 // ── Tip payout fetch ────────────────────────────────────────────────────
 
+function mergePayoutMaps(a: Map<string, number>, b: Map<string, number>): Map<string, number> {
+  const merged = new Map(a);
+  for (const [account, amount] of b) merged.set(account, (merged.get(account) ?? 0) + amount);
+  return merged;
+}
+
 /**
- * Read approved weekly payouts by explicit roster-to-account link. A payroll
- * period containing a partial tip week cannot safely allocate that week's pool.
+ * Read approved weekly payouts PLUS approved special-event payouts (a
+ * separate, event-scoped tip pool -- see server/routes/specialEvents.ts),
+ * merged into one total per linked timesheet account. A payroll period
+ * containing a partial tip week cannot safely allocate that week's pool;
+ * a special event is a single calendar date, so it only needs to fall
+ * within the period, never "crosses" it the way a week can.
  */
 async function fetchTipPayoutsForPeriod(
   tenantId: string,
@@ -136,27 +146,48 @@ async function fetchTipPayoutsForPeriod(
   employeeIds: Set<string>
 ): Promise<Map<string, number>> {
   const weekKeys = getWeekKeysForPeriod(periodStart, periodEnd);
-  if (weekKeys.length === 0) return new Map();
 
-  const [weeklyRes, approvalsRes, rosterRes] = await Promise.all([
-    supabase
-      .from('tip_weekly_data')
-      .select('week_key,cash_tips,cc_tips')
-      .eq('tenant_id', tenantId)
-      .in('week_key', weekKeys),
-    supabase
-      .from('tip_payout_approvals')
-      .select('week_key,status,employee_payouts')
-      .eq('tenant_id', tenantId)
-      .in('week_key', weekKeys),
+  const [weeklyRes, approvalsRes, rosterRes, eventsRes] = await Promise.all([
+    weekKeys.length
+      ? supabase
+          .from('tip_weekly_data')
+          .select('week_key,cash_tips,cc_tips')
+          .eq('tenant_id', tenantId)
+          .in('week_key', weekKeys)
+      : Promise.resolve({ data: [], error: null }),
+    weekKeys.length
+      ? supabase
+          .from('tip_payout_approvals')
+          .select('week_key,status,employee_payouts')
+          .eq('tenant_id', tenantId)
+          .in('week_key', weekKeys)
+      : Promise.resolve({ data: [], error: null }),
     supabase.from('tip_employees').select('id,user_profile_id').eq('tenant_id', tenantId),
+    supabase
+      .from('special_events')
+      .select('id,event_date,cash_tips,cc_tips')
+      .eq('tenant_id', tenantId)
+      .gte('event_date', periodStart)
+      .lte('event_date', periodEnd),
   ]);
 
   if (weeklyRes.error) throw weeklyRes.error;
   if (approvalsRes.error) throw approvalsRes.error;
   if (rosterRes.error) throw rosterRes.error;
+  if (eventsRes.error) throw eventsRes.error;
 
-  return sumApprovedTipPayouts({
+  const events = eventsRes.data ?? [];
+  const eventIds = events.map((e: { id: string }) => e.id);
+  const eventApprovalsRes = eventIds.length
+    ? await supabase
+        .from('special_event_payout_approvals')
+        .select('event_id,status,employee_payouts')
+        .eq('tenant_id', tenantId)
+        .in('event_id', eventIds)
+    : { data: [], error: null };
+  if (eventApprovalsRes.error) throw eventApprovalsRes.error;
+
+  const weeklyMap = sumApprovedTipPayouts({
     weeks: weeklyRes.data ?? [],
     approvals: approvalsRes.data ?? [],
     roster: rosterRes.data ?? [],
@@ -164,6 +195,15 @@ async function fetchTipPayoutsForPeriod(
     periodEnd,
     employeeIds,
   });
+
+  const eventMap = sumApprovedSpecialEventPayouts({
+    events,
+    approvals: eventApprovalsRes.data ?? [],
+    roster: rosterRes.data ?? [],
+    employeeIds,
+  });
+
+  return mergePayoutMaps(weeklyMap, eventMap);
 }
 
 export function sumApprovedTipPayouts({
@@ -205,6 +245,48 @@ export function sumApprovedTipPayouts({
       const profileId = links.get(payout.employee_id);
       if (!profileId || !employeeIds.has(profileId)) {
         throw new Error(`Tip week ${week.week_key} has a payout without a linked timesheet account.`);
+      }
+      payoutByAccount.set(profileId, (payoutByAccount.get(profileId) ?? 0) + Number(payout.payout));
+    }
+  }
+  return payoutByAccount;
+}
+
+/**
+ * Same trust model as sumApprovedTipPayouts, for the special-event tip pool:
+ * only an approved snapshot counts, and every payout must resolve to a
+ * linked timesheet account. An event is a single calendar date, so unlike a
+ * tip week it never partially overlaps the period -- the caller is expected
+ * to have already filtered `events` to event_date within [periodStart, periodEnd].
+ */
+export function sumApprovedSpecialEventPayouts({
+  events,
+  approvals: snapshots,
+  roster,
+  employeeIds,
+}: {
+  events: Array<{ id: string; event_date: string; cash_tips: number | string | null; cc_tips: number | string | null }>;
+  approvals: Array<{
+    event_id: string;
+    status: string;
+    employee_payouts: Array<{ employee_id: string; payout: number }>;
+  }>;
+  roster: Array<{ id: string; user_profile_id: string | null }>;
+  employeeIds: Set<string>;
+}): Map<string, number> {
+  const links = new Map(roster.map((person) => [person.id, person.user_profile_id]));
+  const approvals = new Map(snapshots.map((approval) => [approval.event_id, approval]));
+  const payoutByAccount = new Map<string, number>();
+  for (const event of events) {
+    if (Number(event.cash_tips) + Number(event.cc_tips) <= 0) continue;
+    const approved = approvals.get(event.id);
+    if (approved?.status !== 'approved') {
+      throw new Error(`Special event on ${event.event_date} needs manager approval before payroll review.`);
+    }
+    for (const payout of approved.employee_payouts) {
+      const profileId = links.get(payout.employee_id);
+      if (!profileId || !employeeIds.has(profileId)) {
+        throw new Error(`The special event on ${event.event_date} has a payout without a linked timesheet account.`);
       }
       payoutByAccount.set(profileId, (payoutByAccount.get(profileId) ?? 0) + Number(payout.payout));
     }

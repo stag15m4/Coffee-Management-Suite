@@ -98,6 +98,70 @@ describe('buildHistoricalIndividualHtml — tip-eligibility filtering', () => {
   });
 });
 
+describe('special event payouts merged into the historical report', () => {
+  const event = { id: 'event-1', name: 'Holiday Market', event_date: '2026-09-25', cash_tips: 50, cc_tips: 0 };
+
+  function eventHoursRow(emp: TipEmployee, hours: number, eventId = event.id) {
+    return { event_id: eventId, hours, tip_employees: { id: emp.id, name: emp.name } };
+  }
+
+  it('adds a special event payout into the same employee total as their weekly payout', () => {
+    const hoursData = [hoursRow(eligible, 10)];
+    const specialEventHours = [eventHoursRow(eligible, 5)];
+    const html = buildHistoricalGroupHtml({
+      startRange: '9/21/2026',
+      endRange: '10/4/2026',
+      weeklyData,
+      hoursData,
+      allEmployees: [eligible],
+      specialEvents: [event],
+      specialEventHours,
+    });
+
+    // Weekly: $100 pool / 10h = $100 to Seth. Event: $50 pool / 5h = $50 to
+    // Seth (sole worker). Merged employee-summary total must be $150, not
+    // two separate $100/$50 rows with no combined total.
+    expect(html).toContain('$150.00');
+    expect(html).toContain('Holiday Market');
+  });
+
+  it("pays a special event worker even when they're marked tip_eligible: false, unlike the weekly pool", () => {
+    const specialEventHours = [eventHoursRow(ineligible, 5)];
+    const html = buildHistoricalGroupHtml({
+      startRange: '9/21/2026',
+      endRange: '10/4/2026',
+      weeklyData: [],
+      hoursData: [],
+      allEmployees: [ineligible],
+      specialEvents: [event],
+      specialEventHours,
+    });
+    // Whole $50 event pool goes to Ava -- not zeroed the way her weekly
+    // hours would be, since a logged event-hours row is itself the
+    // "worked it, gets paid" signal (see server/routes/specialEvents.ts).
+    expect(html).toContain('Ava');
+    expect(html).toContain('$50.00');
+  });
+
+  it('individual report also merges a special event payout into the same employee total', () => {
+    const hoursData = [hoursRow(eligible, 10)];
+    const specialEventHours = [eventHoursRow(eligible, 5)];
+    const html = buildHistoricalIndividualHtml({
+      employeeName: 'Seth',
+      startRange: '9/21/2026',
+      endRange: '10/4/2026',
+      weeklyData,
+      hoursData,
+      employeeId: eligible.id,
+      allEmployees: [eligible],
+      specialEvents: [event],
+      specialEventHours,
+    });
+    expect(html).toContain('$150.00');
+    expect(html).toContain('Holiday Market');
+  });
+});
+
 describe('cash_tips/cc_tips numeric-string safety', () => {
   // tip_weekly_data.cash_tips/cc_tips are Postgres numeric columns, which come
   // back from the DB as strings (same reason the Gusto export already wraps
