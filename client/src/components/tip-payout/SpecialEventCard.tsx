@@ -9,7 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ChevronDown, ChevronUp, Pencil, Trash2 } from 'lucide-react';
-import { CC_FEE_RATE, SpecialEvent, SpecialEventApproval, TipEmployee, isEmployeeActive } from './types';
+import { CC_FEE_RATE, SpecialEvent, SpecialEventApproval, TipEmployee } from './types';
 import { formatCurrency, formatHoursMinutes, parseHoursAndMinutes } from './utils';
 import type { Colors } from './types';
 
@@ -48,7 +48,10 @@ export function SpecialEventCard({
   const [approving, setApproving] = useState(false);
   const [sendingStatements, setSendingStatements] = useState(false);
 
-  const activeEmployees = allEmployees.filter(isEmployeeActive);
+  // Not filtered by is_active/tip_eligible: the server deliberately allows
+  // an inactive employee to be paid for an event they worked (e.g. they
+  // picked up a one-off shift, or were deactivated after the fact) -- see
+  // server/routes/specialEvents.ts and tests/unit/special-event-hours-sql.test.ts.
   const employeeNameById = new Map(allEmployees.map((e) => [e.id, e.name]));
 
   const loadDetail = async () => {
@@ -86,6 +89,13 @@ export function SpecialEventCard({
   const totalHours = Object.values(hours).reduce((a, b) => a + b, 0);
   const hourlyRate = totalHours > 0 ? totalPool / totalHours : 0;
   const isApproved = approval?.status === 'approved';
+  // Once approved, show the server's canonical snapshot rather than
+  // recomputing locally -- the server assigns a rounding remainder to one
+  // employee so payouts sum exactly to the pool, which this simple
+  // hours * hourlyRate multiplication doesn't reproduce. Falls back to the
+  // live estimate for a lead role, who can log hours but can't read the
+  // approvals table (RLS requires manager+, same as the weekly flow).
+  const approvedPayoutById = new Map((approval?.employee_payouts || []).map((p) => [p.employee_id, p.payout]));
 
   const saveTips = async () => {
     setSavingTips(true);
@@ -228,7 +238,7 @@ export function SpecialEventCard({
     }
   };
 
-  const availableEmployees = activeEmployees.filter((e) => !(e.id in hours) || e.id === selectedEmployee);
+  const availableEmployees = allEmployees.filter((e) => !(e.id in hours) || e.id === selectedEmployee);
 
   return (
     <Card style={{ backgroundColor: colors.white, borderColor: colors.creamDark }}>
@@ -354,7 +364,7 @@ export function SpecialEventCard({
                         </TableCell>
                         <TableCell style={{ color: colors.brown }}>{formatHoursMinutes(hrs)}</TableCell>
                         <TableCell className="text-right font-medium" style={{ color: colors.brown }}>
-                          {formatCurrency(hrs * hourlyRate)}
+                          {formatCurrency(approvedPayoutById.get(employeeId) ?? hrs * hourlyRate)}
                         </TableCell>
                         <TableCell className="text-right p-1">
                           {!isApproved && (
