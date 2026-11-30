@@ -8,9 +8,10 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ChevronDown, ChevronUp, Pencil, Trash2 } from 'lucide-react';
-import { CC_FEE_RATE, SpecialEvent, SpecialEventApproval, TipEmployee, isEmployeeActive } from './types';
+import { ChevronDown, ChevronUp, Pencil, Printer, Trash2 } from 'lucide-react';
+import { CC_FEE_RATE, SpecialEvent, SpecialEventApproval, TipEmployee } from './types';
 import { formatCurrency, formatHoursMinutes, parseHoursAndMinutes } from './utils';
+import { buildSpecialEventPdfHtml } from './export-helpers';
 import type { Colors } from './types';
 
 interface SpecialEventCardProps {
@@ -48,7 +49,10 @@ export function SpecialEventCard({
   const [approving, setApproving] = useState(false);
   const [sendingStatements, setSendingStatements] = useState(false);
 
-  const activeEmployees = allEmployees.filter(isEmployeeActive);
+  // Not filtered by is_active/tip_eligible: the server deliberately allows
+  // an inactive employee to be paid for an event they worked (e.g. they
+  // picked up a one-off shift, or were deactivated after the fact) -- see
+  // server/routes/specialEvents.ts and tests/unit/special-event-hours-sql.test.ts.
   const employeeNameById = new Map(allEmployees.map((e) => [e.id, e.name]));
 
   const loadDetail = async () => {
@@ -86,6 +90,19 @@ export function SpecialEventCard({
   const totalHours = Object.values(hours).reduce((a, b) => a + b, 0);
   const hourlyRate = totalHours > 0 ? totalPool / totalHours : 0;
   const isApproved = approval?.status === 'approved';
+  // Once approved, show the server's canonical snapshot rather than
+  // recomputing locally -- the server assigns a rounding remainder to one
+  // employee so payouts sum exactly to the pool, which this simple
+  // hours * hourlyRate multiplication doesn't reproduce. Falls back to the
+  // live estimate for a lead role, who can log hours but can't read the
+  // approvals table (RLS requires manager+, same as the weekly flow).
+  // Gated on isApproved, not just the presence of a snapshot: an edit after
+  // approval flips status to 'rejected' (invalidate_special_event_approval)
+  // but leaves employee_payouts in place as history, so an ungated lookup
+  // would keep showing stale pre-edit amounts under a "Not approved" badge.
+  const approvedPayoutById = new Map(
+    isApproved ? (approval?.employee_payouts || []).map((p) => [p.employee_id, p.payout]) : []
+  );
 
   const saveTips = async () => {
     setSavingTips(true);
@@ -228,7 +245,41 @@ export function SpecialEventCard({
     }
   };
 
-  const availableEmployees = activeEmployees.filter((e) => !(e.id in hours) || e.id === selectedEmployee);
+  const printEvent = () => {
+    const employeePayouts = Object.entries(hours)
+      .map(([employeeId, hrs]) => ({
+        employee_name: employeeNameById.get(employeeId) || 'Unknown',
+        hours: hrs,
+        payout: approvedPayoutById.get(employeeId) ?? hrs * hourlyRate,
+      }))
+      .sort((a, b) => a.employee_name.localeCompare(b.employee_name));
+    const eventDateLabel = new Date(`${event.event_date}T00:00:00`).toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const html = buildSpecialEventPdfHtml({
+      companyName,
+      eventName: event.name,
+      eventDateLabel,
+      cashTotal,
+      ccTotal,
+      ccAfterFee,
+      totalPool,
+      totalHours,
+      hourlyRate,
+      employeePayouts,
+      approved: isApproved,
+    });
+    const printWindow = window.open('', '_blank');
+    if (printWindow) {
+      printWindow.document.write(html);
+      printWindow.document.close();
+    }
+  };
+
+  const availableEmployees = allEmployees.filter((e) => !(e.id in hours) || e.id === selectedEmployee);
 
   return (
     <Card style={{ backgroundColor: colors.white, borderColor: colors.creamDark }}>
@@ -354,7 +405,7 @@ export function SpecialEventCard({
                         </TableCell>
                         <TableCell style={{ color: colors.brown }}>{formatHoursMinutes(hrs)}</TableCell>
                         <TableCell className="text-right font-medium" style={{ color: colors.brown }}>
-                          {formatCurrency(hrs * hourlyRate)}
+                          {formatCurrency(approvedPayoutById.get(employeeId) ?? hrs * hourlyRate)}
                         </TableCell>
                         <TableCell className="text-right p-1">
                           {!isApproved && (
@@ -452,6 +503,15 @@ export function SpecialEventCard({
                   {sendingStatements ? 'Sending...' : 'Email statements'}
                 </Button>
               )}
+              <Button
+                variant="outline"
+                onClick={printEvent}
+                disabled={totalHours <= 0}
+                style={{ borderColor: colors.gold, color: colors.brown }}
+              >
+                <Printer className="w-4 h-4 mr-1.5" />
+                Print
+              </Button>
             </div>
           </div>
         )}

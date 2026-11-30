@@ -138,16 +138,23 @@ CREATE OR REPLACE FUNCTION public.invalidate_special_event_approval() RETURNS tr
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_tenant uuid; v_event uuid;
 BEGIN
-  v_tenant := COALESCE(NEW.tenant_id, OLD.tenant_id);
-  v_event := COALESCE(NEW.event_id, OLD.event_id);
+  -- NEW/OLD only ever carry the columns of the table that fired this
+  -- trigger. special_events has no event_id column (just id), so touching
+  -- NEW.event_id/OLD.event_id on that branch raises a record-field error
+  -- and rolls back every update -- each table's columns must stay confined
+  -- to its own branch.
   IF TG_TABLE_NAME = 'special_events' THEN
+    v_tenant := COALESCE(NEW.tenant_id, OLD.tenant_id);
     v_event := COALESCE(NEW.id, OLD.id);
     IF TG_OP = 'UPDATE' AND (NEW.cash_tips, NEW.cc_tips) IS NOT DISTINCT FROM (OLD.cash_tips, OLD.cc_tips) THEN
       RETURN NEW;
     END IF;
-  ELSIF TG_OP = 'UPDATE' AND TG_TABLE_NAME = 'special_event_hours'
-    AND (NEW.hours, NEW.employee_id) IS NOT DISTINCT FROM (OLD.hours, OLD.employee_id) THEN
-    RETURN NEW;
+  ELSE
+    v_tenant := COALESCE(NEW.tenant_id, OLD.tenant_id);
+    v_event := COALESCE(NEW.event_id, OLD.event_id);
+    IF TG_OP = 'UPDATE' AND (NEW.hours, NEW.employee_id) IS NOT DISTINCT FROM (OLD.hours, OLD.employee_id) THEN
+      RETURN NEW;
+    END IF;
   END IF;
   UPDATE public.special_event_payout_approvals SET status = 'rejected', updated_at = now()
     WHERE tenant_id = v_tenant AND event_id = v_event AND status = 'approved';
