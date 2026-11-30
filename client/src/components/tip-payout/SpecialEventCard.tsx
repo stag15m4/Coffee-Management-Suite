@@ -95,7 +95,13 @@ export function SpecialEventCard({
   // hours * hourlyRate multiplication doesn't reproduce. Falls back to the
   // live estimate for a lead role, who can log hours but can't read the
   // approvals table (RLS requires manager+, same as the weekly flow).
-  const approvedPayoutById = new Map((approval?.employee_payouts || []).map((p) => [p.employee_id, p.payout]));
+  // Gated on isApproved, not just the presence of a snapshot: an edit after
+  // approval flips status to 'rejected' (invalidate_special_event_approval)
+  // but leaves employee_payouts in place as history, so an ungated lookup
+  // would keep showing stale pre-edit amounts under a "Not approved" badge.
+  const approvedPayoutById = new Map(
+    isApproved ? (approval?.employee_payouts || []).map((p) => [p.employee_id, p.payout]) : []
+  );
 
   const saveTips = async () => {
     setSavingTips(true);
