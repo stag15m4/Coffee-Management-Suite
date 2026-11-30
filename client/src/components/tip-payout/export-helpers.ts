@@ -14,6 +14,20 @@ interface WeeklyPdfParams {
   employeeHours: Record<string, number>;
 }
 
+interface SpecialEventPdfParams {
+  companyName: string;
+  eventName: string;
+  eventDateLabel: string;
+  cashTotal: number;
+  ccTotal: number;
+  ccAfterFee: number;
+  totalPool: number;
+  totalHours: number;
+  hourlyRate: number;
+  employeePayouts: Array<{ employee_name: string; hours: number; payout: number }>;
+  approved: boolean;
+}
+
 interface HistoricalGroupParams {
   startRange: string;
   endRange: string;
@@ -317,6 +331,136 @@ export function buildWeeklyPdfHtml(params: WeeklyPdfParams): string {
             <tr class="total-row">
               <td>TOTAL</td>
               <td>${formatHoursMinutes(totalTeamHours)}</td>
+              <td>${formatCurrency(totalPool)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      ${individualPaystubs}
+    </body>
+    </html>
+  `;
+}
+
+export function buildSpecialEventPdfHtml(params: SpecialEventPdfParams): string {
+  const {
+    companyName,
+    eventName,
+    eventDateLabel,
+    cashTotal,
+    ccTotal,
+    ccAfterFee,
+    totalPool,
+    totalHours,
+    hourlyRate,
+    employeePayouts,
+    approved,
+  } = params;
+
+  const sorted = [...employeePayouts].sort((a, b) => a.employee_name.localeCompare(b.employee_name));
+
+  const individualPaystubs = sorted
+    .map(
+      (emp) => `
+      <div class="page-break"></div>
+      <div class="container paystub">
+        <div class="header">
+          <h1>${escapeHtml(companyName)}</h1>
+          <h2>Special Event Tip Paystub</h2>
+          <div class="week">${escapeHtml(eventName)} &middot; ${escapeHtml(eventDateLabel)}</div>
+        </div>
+
+        <div class="employee-name">${escapeHtml(emp.employee_name)}</div>
+
+        <div class="summary" style="justify-content: space-between; align-items: center;">
+          <div style="display: flex; flex-wrap: wrap; gap: 10px 40px;">
+            <div class="summary-item">Total Tip Pool: ${formatCurrency(totalPool)}</div>
+            <div class="summary-item">Total Event Hours: ${formatHoursMinutes(totalHours)} (${totalHours.toFixed(2)}h)</div>
+            <div class="summary-item gold-text">Hourly Rate: ${formatCurrency(hourlyRate)}/hr</div>
+          </div>
+          <div style="font-size: 20px; font-weight: bold; color: #4A3728; background-color: #C9A227; padding: 6px 16px; border-radius: 5px; white-space: nowrap;">Your Payout: ${formatCurrency(emp.payout)}</div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Description</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Hours Worked</td>
+              <td>${formatHoursMinutes(emp.hours)} (${emp.hours.toFixed(2)}h)</td>
+            </tr>
+            <tr>
+              <td>Hourly Tip Rate</td>
+              <td>${formatCurrency(hourlyRate)}</td>
+            </tr>
+            <tr class="total-row">
+              <td>TIP PAYOUT</td>
+              <td>${formatCurrency(emp.payout)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    `
+    )
+    .join('');
+
+  return `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <title>${escapeHtml(companyName)} - ${escapeHtml(eventName)} Tip Payout Summary</title>
+      <style>${pdfBaseStyles}</style>
+      <script>${closeWindowScript}</script>
+    </head>
+    <body>
+      <div class="button-row no-print">
+        <button class="button secondary" onclick="closeAndReturn()">Close & Return to App</button>
+        <button class="button" onclick="window.print()">Print / Save as PDF</button>
+      </div>
+      <div class="container">
+        <div class="header">
+          <h1>${escapeHtml(companyName)}</h1>
+          <h2>Special Event Tip Payout Summary</h2>
+          <div class="week">${escapeHtml(eventName)} &middot; ${escapeHtml(eventDateLabel)}${approved ? '' : ' (not yet approved -- estimate)'}</div>
+        </div>
+
+        <div class="summary">
+          <div class="summary-item">Total Cash Tips: ${formatCurrency(cashTotal)}</div>
+          <div class="summary-item">Total CC Tips: ${formatCurrency(ccTotal)}</div>
+          <div class="summary-item">CC After 3.5% Fee: ${formatCurrency(ccAfterFee)}</div>
+          <div class="summary-item highlight">Total Tip Pool: ${formatCurrency(totalPool)}</div>
+          <div class="summary-item">Total Event Hours: ${formatHoursMinutes(totalHours)} (${totalHours.toFixed(2)}h)</div>
+          <div class="summary-item gold-text">Hourly Rate: ${formatCurrency(hourlyRate)}/hr</div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Employee</th>
+              <th>Hours</th>
+              <th>Payout</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sorted
+              .map(
+                (emp) => `
+                <tr>
+                  <td>${escapeHtml(emp.employee_name)}</td>
+                  <td>${formatHoursMinutes(emp.hours)}</td>
+                  <td>${formatCurrency(emp.payout)}</td>
+                </tr>
+              `
+              )
+              .join('')}
+            <tr class="total-row">
+              <td>TOTAL</td>
+              <td>${formatHoursMinutes(totalHours)}</td>
               <td>${formatCurrency(totalPool)}</td>
             </tr>
           </tbody>

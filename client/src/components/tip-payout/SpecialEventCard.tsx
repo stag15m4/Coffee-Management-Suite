@@ -8,9 +8,10 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ChevronDown, ChevronUp, Pencil, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pencil, Printer, Trash2 } from 'lucide-react';
 import { CC_FEE_RATE, SpecialEvent, SpecialEventApproval, TipEmployee } from './types';
 import { formatCurrency, formatHoursMinutes, parseHoursAndMinutes } from './utils';
+import { buildSpecialEventPdfHtml } from './export-helpers';
 import type { Colors } from './types';
 
 interface SpecialEventCardProps {
@@ -244,6 +245,40 @@ export function SpecialEventCard({
     }
   };
 
+  const printEvent = () => {
+    const employeePayouts = Object.entries(hours)
+      .map(([employeeId, hrs]) => ({
+        employee_name: employeeNameById.get(employeeId) || 'Unknown',
+        hours: hrs,
+        payout: approvedPayoutById.get(employeeId) ?? hrs * hourlyRate,
+      }))
+      .sort((a, b) => a.employee_name.localeCompare(b.employee_name));
+    const eventDateLabel = new Date(`${event.event_date}T00:00:00`).toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const html = buildSpecialEventPdfHtml({
+      companyName,
+      eventName: event.name,
+      eventDateLabel,
+      cashTotal,
+      ccTotal,
+      ccAfterFee,
+      totalPool,
+      totalHours,
+      hourlyRate,
+      employeePayouts,
+      approved: isApproved,
+    });
+    const printWindow = window.open('', '_blank');
+    if (printWindow) {
+      printWindow.document.write(html);
+      printWindow.document.close();
+    }
+  };
+
   const availableEmployees = allEmployees.filter((e) => !(e.id in hours) || e.id === selectedEmployee);
 
   return (
@@ -468,6 +503,15 @@ export function SpecialEventCard({
                   {sendingStatements ? 'Sending...' : 'Email statements'}
                 </Button>
               )}
+              <Button
+                variant="outline"
+                onClick={printEvent}
+                disabled={totalHours <= 0}
+                style={{ borderColor: colors.gold, color: colors.brown }}
+              >
+                <Printer className="w-4 h-4 mr-1.5" />
+                Print
+              </Button>
             </div>
           </div>
         )}
