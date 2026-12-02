@@ -34,6 +34,9 @@ interface HistoricalGroupParams {
   weeklyData: any[];
   hoursData: any[];
   allEmployees: TipEmployee[];
+  specialEvents?: any[];
+  specialEventHours?: any[];
+  specialEventApprovals?: any[];
 }
 
 interface HistoricalIndividualParams {
@@ -44,11 +47,104 @@ interface HistoricalIndividualParams {
   hoursData: any[];
   employeeId: string;
   allEmployees: TipEmployee[];
+  specialEvents?: any[];
+  specialEventHours?: any[];
+  specialEventApprovals?: any[];
 }
 
 function isHoursRowTipEligible(h: any, allEmployees: TipEmployee[]): boolean {
   const empRecord = allEmployees.find((e) => e.id === h.tip_employees?.id);
   return empRecord?.tip_eligible !== false;
+}
+
+interface HistoricalPeriod {
+  kind: 'weekly' | 'event';
+  label: string;
+  sortKey: string;
+  cashTips: number;
+  ccTips: number;
+  // Weekly rows carry their own tipEligible flag rather than being dropped
+  // up front: a tip-ineligible employee must still appear (with their real
+  // hours and a $0 payout) when THEY are the one being reported on
+  // individually, even though they're excluded from the rate divisor and
+  // from the group report's table. Event rows are never gated by this --
+  // a special event's policy is that a logged hours row is itself the
+  // "worked it, gets paid" signal (see server/routes/specialEvents.ts),
+  // independent of is_active/tip_eligible.
+  hours: Array<{ employeeId: string; employeeName: string; hours: number; tipEligible: boolean }>;
+  // Set only for an 'event' period that has an approved payout snapshot.
+  // The server assigns a rounding remainder to one employee so approved
+  // payouts sum exactly to the pool (see POST /api/special-events/approve);
+  // a plain hours*rate recompute here would disagree with what was actually
+  // paid and emailed whenever the pool doesn't divide evenly.
+  approvedPayoutByEmployee?: Map<string, number>;
+}
+
+/** Merges weekly tip-pool periods and special-event periods into one
+ * chronologically-sorted list so historical reports can treat them
+ * uniformly -- each is just a tip pool with a label, a date to sort by,
+ * and a roster of hours. */
+function buildHistoricalPeriods(
+  weeklyData: any[],
+  hoursData: any[],
+  specialEvents: any[],
+  specialEventHours: any[],
+  specialEventApprovals: any[],
+  allEmployees: TipEmployee[]
+): HistoricalPeriod[] {
+  const periods: HistoricalPeriod[] = [];
+
+  weeklyData.forEach((week: any) => {
+    const weekHoursAll = hoursData?.filter((h: any) => h.week_key === week.week_key) || [];
+    const weekRange = getWeekRange(week.week_key);
+    periods.push({
+      kind: 'weekly',
+      label: `${weekRange.start} - ${weekRange.end}`,
+      sortKey: week.week_key,
+      cashTips: Number(week.cash_tips) || 0,
+      ccTips: Number(week.cc_tips) || 0,
+      hours: weekHoursAll.map((h: any) => ({
+        employeeId: h.tip_employees?.id || 'unknown',
+        employeeName: h.tip_employees?.name || 'Unknown',
+        hours: parseFloat(h.hours) || 0,
+        tipEligible: isHoursRowTipEligible(h, allEmployees),
+      })),
+    });
+  });
+
+  const approvalByEventId = new Map(
+    (specialEventApprovals || [])
+      .filter((a: any) => a.status === 'approved')
+      .map((a: any) => [
+        a.event_id,
+        new Map((a.employee_payouts || []).map((p: any) => [p.employee_id, Number(p.payout) || 0])),
+      ])
+  );
+
+  specialEvents.forEach((event: any) => {
+    const eventHours = specialEventHours?.filter((h: any) => h.event_id === event.id) || [];
+    const dateLabel = new Date(`${event.event_date}T00:00:00`).toLocaleDateString('en-US', {
+      month: 'numeric',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    periods.push({
+      kind: 'event',
+      label: `${event.name} (${dateLabel})`,
+      sortKey: event.event_date,
+      cashTips: Number(event.cash_tips) || 0,
+      ccTips: Number(event.cc_tips) || 0,
+      hours: eventHours.map((h: any) => ({
+        employeeId: h.tip_employees?.id || 'unknown',
+        employeeName: h.tip_employees?.name || 'Unknown',
+        hours: parseFloat(h.hours) || 0,
+        tipEligible: true,
+      })),
+      approvedPayoutByEmployee: approvalByEventId.get(event.id) as Map<string, number> | undefined,
+    });
+  });
+
+  return periods.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
 }
 
 export function buildCsvContent(params: {
@@ -553,7 +649,16 @@ const historicalBaseStyles = `
 `;
 
 export function buildHistoricalGroupHtml(params: HistoricalGroupParams): string {
-  const { startRange, endRange, weeklyData, hoursData, allEmployees } = params;
+  const {
+    startRange,
+    endRange,
+    weeklyData,
+    hoursData,
+    allEmployees,
+    specialEvents = [],
+    specialEventHours = [],
+    specialEventApprovals = [],
+  } = params;
 
   let grandTotalPayout = 0;
   let grandTotalHours = 0;
@@ -561,45 +666,45 @@ export function buildHistoricalGroupHtml(params: HistoricalGroupParams): string 
 
   const employeeTotals: Record<string, { name: string; hours: number; payout: number; isActive: boolean }> = {};
 
-  weeklyData.forEach((week: any) => {
-    const weekHoursAll = hoursData?.filter((h: any) => h.week_key === week.week_key) || [];
-    // Tip-ineligible employees' hours must not dilute the rate, and they must
-    // not appear in the payout table/summary — same rule the live weekly
-    // payout page already applies via isEmployeeTipEligible.
-    const weekHours = weekHoursAll.filter((h: any) => isHoursRowTipEligible(h, allEmployees));
-    const totalHours = weekHours.reduce((sum: number, h: any) => sum + (parseFloat(h.hours) || 0), 0);
-    // cash_tips/cc_tips are numeric DB columns that can come back as strings
-    // (same reason tip-payout's Gusto export coerces them with Number()) —
-    // `"100" + ccAfter` would silently string-concatenate instead of adding.
-    const cashTips = Number(week.cash_tips) || 0;
-    const ccTips = Number(week.cc_tips) || 0;
-    const ccAfter = ccTips * (1 - CC_FEE_RATE);
-    const pool = cashTips + ccAfter;
+  const periods = buildHistoricalPeriods(
+    weeklyData,
+    hoursData,
+    specialEvents,
+    specialEventHours,
+    specialEventApprovals,
+    allEmployees
+  );
+
+  periods.forEach((period) => {
+    // Tip-ineligible employees' hours must not dilute the rate, and they
+    // must not appear in the group report's table at all -- same rule the
+    // live weekly payout page applies via isEmployeeTipEligible. Never
+    // applies to an event period.
+    const countedHours = period.hours.filter((h) => period.kind !== 'weekly' || h.tipEligible);
+    const totalHours = countedHours.reduce((sum, h) => sum + h.hours, 0);
+    const ccAfter = period.ccTips * (1 - CC_FEE_RATE);
+    const pool = period.cashTips + ccAfter;
     const rate = totalHours > 0 ? pool / totalHours : 0;
-    const weekRange = getWeekRange(week.week_key);
 
-    weekHours.forEach((h: any) => {
-      const hours = parseFloat(h.hours) || 0;
-      const payout = hours * rate;
+    countedHours.forEach((h) => {
+      const payout = period.approvedPayoutByEmployee?.get(h.employeeId) ?? h.hours * rate;
       grandTotalPayout += payout;
-      grandTotalHours += hours;
+      grandTotalHours += h.hours;
 
-      const empId = h.tip_employees?.id || 'unknown';
-      const empName = h.tip_employees?.name || 'Unknown';
-      const empRecord = allEmployees.find((e) => e.id === empId);
+      const empRecord = allEmployees.find((e) => e.id === h.employeeId);
       const isActive = empRecord?.is_active !== false;
 
-      if (!employeeTotals[empId]) {
-        employeeTotals[empId] = { name: empName, hours: 0, payout: 0, isActive };
+      if (!employeeTotals[h.employeeId]) {
+        employeeTotals[h.employeeId] = { name: h.employeeName, hours: 0, payout: 0, isActive };
       }
-      employeeTotals[empId].hours += hours;
-      employeeTotals[empId].payout += payout;
+      employeeTotals[h.employeeId].hours += h.hours;
+      employeeTotals[h.employeeId].payout += payout;
 
       tableRows += `
         <tr>
-          <td>${weekRange.start} - ${weekRange.end}</td>
-          <td>${escapeHtml(h.tip_employees?.name) || 'Unknown'}</td>
-          <td>${hours.toFixed(2)}</td>
+          <td>${escapeHtml(period.label)}</td>
+          <td>${escapeHtml(h.employeeName)}</td>
+          <td>${h.hours.toFixed(2)}</td>
           <td>$${rate.toFixed(2)}</td>
           <td>$${payout.toFixed(2)}</td>
         </tr>
@@ -657,7 +762,7 @@ export function buildHistoricalGroupHtml(params: HistoricalGroupParams): string 
         <div class="summary-box">
           <h3>Grand Total Payouts</h3>
           <div class="summary-value">$${grandTotalPayout.toFixed(2)}</div>
-          <p style="margin: 10px 0 0 0; color: #666;">${grandTotalHours.toFixed(2)} total hours across ${weeklyData.length} weeks</p>
+          <p style="margin: 10px 0 0 0; color: #666;">${grandTotalHours.toFixed(2)} total hours across ${weeklyData.length} week${weeklyData.length === 1 ? '' : 's'}${specialEvents.length ? ` and ${specialEvents.length} special event${specialEvents.length === 1 ? '' : 's'}` : ''}</p>
         </div>
 
         <div class="section-title">Payout by Employee</div>
@@ -682,13 +787,13 @@ export function buildHistoricalGroupHtml(params: HistoricalGroupParams): string 
 
       <!-- DETAILED BREAKDOWN PAGE -->
       <div class="container">
-        <h1>Detailed Weekly Breakdown</h1>
+        <h1>Detailed Breakdown</h1>
         <p class="date-range">${startRange} - ${endRange}</p>
 
         <table>
           <thead>
             <tr>
-              <th>Week</th>
+              <th>Week / Event</th>
               <th>Employee</th>
               <th>Hours</th>
               <th>Rate</th>
@@ -712,43 +817,58 @@ export function buildHistoricalGroupHtml(params: HistoricalGroupParams): string 
 }
 
 export function buildHistoricalIndividualHtml(params: HistoricalIndividualParams): string {
-  const { employeeName, startRange, endRange, weeklyData, hoursData, employeeId, allEmployees } = params;
-
-  const employeeHoursFiltered = hoursData?.filter((h: any) => h.tip_employees?.id === employeeId) || [];
-  // The employee selector offers every employee, including tip-ineligible
-  // ones — this report must never show a nonzero payout for one, no matter
-  // how the rate itself is computed.
-  const selectedEmployeeEligible = allEmployees.find((e) => e.id === employeeId)?.tip_eligible !== false;
+  const {
+    employeeName,
+    startRange,
+    endRange,
+    weeklyData,
+    hoursData,
+    employeeId,
+    allEmployees,
+    specialEvents = [],
+    specialEventHours = [],
+    specialEventApprovals = [],
+  } = params;
 
   let totalEarnings = 0;
   let totalHoursWorked = 0;
   let tableRows = '';
 
-  weeklyData.forEach((week: any) => {
-    const empHour = employeeHoursFiltered.find((h: any) => h.week_key === week.week_key);
-    if (!empHour) return;
+  const periods = buildHistoricalPeriods(
+    weeklyData,
+    hoursData,
+    specialEvents,
+    specialEventHours,
+    specialEventApprovals,
+    allEmployees
+  );
 
-    const weekHoursAll = hoursData?.filter((h: any) => h.week_key === week.week_key) || [];
-    // Same tip-eligibility filter as the group report and the live weekly
-    // page — an ineligible employee's hours must not dilute this rate.
-    const weekHours = weekHoursAll.filter((h: any) => isHoursRowTipEligible(h, allEmployees));
-    const totalTeamHrs = weekHours.reduce((sum: number, h: any) => sum + (parseFloat(h.hours) || 0), 0);
-    const cashTips = Number(week.cash_tips) || 0;
-    const ccTips = Number(week.cc_tips) || 0;
-    const ccAfter = ccTips * (1 - CC_FEE_RATE);
-    const pool = cashTips + ccAfter;
-    const rate = totalTeamHrs > 0 ? pool / totalTeamHrs : 0;
-    const weekRange = getWeekRange(week.week_key);
+  periods.forEach((period) => {
+    // The employee selector offers every employee, including tip-ineligible
+    // ones -- found here regardless of eligibility so their real hours
+    // still show (with a $0 payout), never silently dropped from the row.
+    const match = period.hours.find((h) => h.employeeId === employeeId);
+    if (!match) return;
 
-    const hours = parseFloat(empHour.hours) || 0;
-    const payout = selectedEmployeeEligible ? hours * rate : 0;
+    // Same rule as the group report: an ineligible weekly row is excluded
+    // from the rate divisor (but still shown for the employee IT belongs
+    // to, via `match` above). Never applies to an event period.
+    const countedHours = period.hours.filter((h) => period.kind !== 'weekly' || h.tipEligible);
+    const totalHours = countedHours.reduce((sum, h) => sum + h.hours, 0);
+    const ccAfter = period.ccTips * (1 - CC_FEE_RATE);
+    const pool = period.cashTips + ccAfter;
+    const rate = totalHours > 0 ? pool / totalHours : 0;
+    const eligibleForPayout = period.kind !== 'weekly' || match.tipEligible;
+    const payout = eligibleForPayout
+      ? (period.approvedPayoutByEmployee?.get(match.employeeId) ?? match.hours * rate)
+      : 0;
     totalEarnings += payout;
-    totalHoursWorked += hours;
+    totalHoursWorked += match.hours;
 
     tableRows += `
       <tr>
-        <td>${weekRange.start} - ${weekRange.end}</td>
-        <td>${hours.toFixed(2)}</td>
+        <td>${escapeHtml(period.label)}</td>
+        <td>${match.hours.toFixed(2)}</td>
         <td>$${rate.toFixed(2)}</td>
         <td>$${payout.toFixed(2)}</td>
       </tr>
@@ -782,7 +902,7 @@ export function buildHistoricalIndividualHtml(params: HistoricalIndividualParams
         <table>
           <thead>
             <tr>
-              <th>Week</th>
+              <th>Week / Event</th>
               <th>Hours</th>
               <th>Rate</th>
               <th>Payout</th>
