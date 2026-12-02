@@ -96,6 +96,24 @@ describe('buildHistoricalIndividualHtml — tip-eligibility filtering', () => {
     // Without the fix this would be 5h * ($100/10h rate) = $50.00.
     expect(html).not.toContain('$50.00');
   });
+
+  it("still shows the ineligible employee's own worked hours on their individual report", () => {
+    // Regression: hours were being dropped from the period entirely before
+    // the per-employee lookup, so Ava's own report showed 0.00 hours worked
+    // instead of her real 5h (with the correct $0 payout).
+    const hoursData = [hoursRow(eligible, 10), hoursRow(ineligible, 5)];
+    const html = buildHistoricalIndividualHtml({
+      employeeName: 'Ava',
+      startRange: '9/21/2026',
+      endRange: '10/4/2026',
+      weeklyData,
+      hoursData,
+      employeeId: ineligible.id,
+      allEmployees: [eligible, ineligible],
+    });
+    expect(html).toContain('5.00');
+    expect(html).not.toMatch(/0\.00 hours worked/);
+  });
 });
 
 describe('special event payouts merged into the historical report', () => {
@@ -159,6 +177,63 @@ describe('special event payouts merged into the historical report', () => {
     });
     expect(html).toContain('$150.00');
     expect(html).toContain('Holiday Market');
+  });
+
+  it("uses the server's approved rounding-remainder payouts instead of recomputing hours*rate", () => {
+    // $100 split evenly three ways doesn't divide into cents: the server
+    // assigns the remainder to the first employee (33.34/33.33/33.33),
+    // which a plain hours*rate recompute here would NOT reproduce
+    // (33.33/33.33/33.33, short a cent) -- see POST /api/special-events/approve.
+    const unevenEvent = { ...event, cash_tips: 100, cc_tips: 0 };
+    const alice = employee('emp-a', 'Alice', true);
+    const bob = employee('emp-b', 'Bob', true);
+    const cara = employee('emp-c', 'Cara', true);
+    const specialEventHours = [
+      eventHoursRow(alice, 1, unevenEvent.id),
+      eventHoursRow(bob, 1, unevenEvent.id),
+      eventHoursRow(cara, 1, unevenEvent.id),
+    ];
+    const specialEventApprovals = [
+      {
+        event_id: unevenEvent.id,
+        status: 'approved',
+        employee_payouts: [
+          { employee_id: alice.id, payout: 33.34 },
+          { employee_id: bob.id, payout: 33.33 },
+          { employee_id: cara.id, payout: 33.33 },
+        ],
+      },
+    ];
+    const html = buildHistoricalGroupHtml({
+      startRange: '9/21/2026',
+      endRange: '10/4/2026',
+      weeklyData: [],
+      hoursData: [],
+      allEmployees: [alice, bob, cara],
+      specialEvents: [unevenEvent],
+      specialEventHours,
+      specialEventApprovals,
+    });
+    expect(html).toContain('$33.34');
+    // Grand total must be the full $100.00 pool, not $99.99 from three
+    // identical $33.33 recomputed shares.
+    expect(html).toContain('$100.00');
+    expect(html).not.toContain('$99.99');
+  });
+
+  it('falls back to a live recompute for an event with no approval yet', () => {
+    const specialEventHours = [eventHoursRow(eligible, 5)];
+    const html = buildHistoricalGroupHtml({
+      startRange: '9/21/2026',
+      endRange: '10/4/2026',
+      weeklyData: [],
+      hoursData: [],
+      allEmployees: [eligible],
+      specialEvents: [event],
+      specialEventHours,
+      specialEventApprovals: [],
+    });
+    expect(html).toContain('$50.00');
   });
 });
 

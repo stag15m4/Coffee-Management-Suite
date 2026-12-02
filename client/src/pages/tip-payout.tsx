@@ -792,14 +792,13 @@ export default function TipPayout() {
       if (eventsError) throw eventsError;
 
       let specialEventHours: any[] = [];
+      let specialEventApprovals: any[] = [];
       if (specialEvents?.length) {
+        const eventIds = specialEvents.map((e) => e.id);
         const eventHoursPromise = supabase
           .from('special_event_hours')
           .select('*, tip_employees(id, name)')
-          .in(
-            'event_id',
-            specialEvents.map((e) => e.id)
-          );
+          .in('event_id', eventIds);
         const { data: eventHoursData, error: eventHoursError } = await Promise.race([
           eventHoursPromise,
           new Promise<never>((_, reject) =>
@@ -808,6 +807,23 @@ export default function TipPayout() {
         ]);
         if (eventHoursError) throw eventHoursError;
         specialEventHours = eventHoursData || [];
+
+        // Use the server's canonical, rounding-remainder-correct payouts
+        // when an event has been approved, rather than recomputing
+        // hours*rate here (which can disagree by a cent from what was
+        // actually approved and emailed -- see POST /api/special-events/approve).
+        const eventApprovalsPromise = supabase
+          .from('special_event_payout_approvals')
+          .select('event_id, status, employee_payouts')
+          .in('event_id', eventIds);
+        const { data: eventApprovalsData, error: eventApprovalsError } = await Promise.race([
+          eventApprovalsPromise,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Query timeout - please try again')), QUERY_TIMEOUT)
+          ),
+        ]);
+        if (eventApprovalsError) throw eventApprovalsError;
+        specialEventApprovals = eventApprovalsData || [];
       }
 
       if (!weeklyData?.length && !specialEvents?.length) {
@@ -829,6 +845,7 @@ export default function TipPayout() {
           allEmployees,
           specialEvents,
           specialEventHours,
+          specialEventApprovals,
         });
         exportWindow.document.open();
         exportWindow.document.write(html);
@@ -852,6 +869,7 @@ export default function TipPayout() {
           allEmployees,
           specialEvents,
           specialEventHours,
+          specialEventApprovals,
         });
         exportWindow.document.open();
         exportWindow.document.write(html);
