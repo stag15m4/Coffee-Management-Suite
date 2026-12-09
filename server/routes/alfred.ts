@@ -512,7 +512,8 @@ export function registerAlfredRoutes(app: Express): void {
 
       // ── CONFIRM ────────────────────────────────────────────────────────
       if ('confirmationToken' in body) {
-        if (Object.keys(body).length !== 1 || typeof body.confirmationToken !== 'string' || !body.confirmationToken) return res.status(400).json({ error: 'invalid_confirmation', message: 'Send only confirmationToken.' });
+        if (Object.keys(body).length !== 1 || typeof body.confirmationToken !== 'string' || !body.confirmationToken)
+          return res.status(400).json({ error: 'invalid_confirmation', message: 'Send only confirmationToken.' });
         const token = body.confirmationToken;
         const found = await db.execute(
           sql`SELECT tenant_id, payload, summary, used_at, expires_at
@@ -1599,7 +1600,8 @@ export function registerAlfredRoutes(app: Express): void {
 
       // ── CONFIRM ────────────────────────────────────────────────────────────
       if ('confirmationToken' in body) {
-        if (Object.keys(body).length !== 1 || typeof body.confirmationToken !== 'string' || !body.confirmationToken) return res.status(400).json({ error: 'invalid_confirmation', message: 'Send only confirmationToken.' });
+        if (Object.keys(body).length !== 1 || typeof body.confirmationToken !== 'string' || !body.confirmationToken)
+          return res.status(400).json({ error: 'invalid_confirmation', message: 'Send only confirmationToken.' });
         const token = body.confirmationToken;
         const found = await db.execute(
           sql`SELECT tenant_id, payload, summary, used_at, expires_at
@@ -1628,7 +1630,7 @@ export function registerAlfredRoutes(app: Express): void {
           previous_frequency: string | null;
         };
 
-        type ApplyResult = { status: 'ok'; item: Record<string, any> } | { status: 'race' } | { status: 'missing' };
+        type ApplyResult = { status: 'ok'; item: Record<string, any> } | { status: 'race' };
 
         const applied: ApplyResult = await db.transaction(async (tx) => {
           // Atomically claim the token so a double-confirm can't write twice.
@@ -1650,8 +1652,12 @@ export function registerAlfredRoutes(app: Express): void {
             if (upd.rows.length === 0) throw new MissingTargetError(p.name);
             return { status: 'ok', item: upd.rows[0] as Record<string, any> };
           }
-          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${tenantId}::text), hashtext(lower(btrim(${p.name}))))`);
-          const existing = await tx.execute(sql`SELECT id FROM overhead_items WHERE tenant_id = ${tenantId}::uuid AND lower(btrim(name)) = lower(btrim(${p.name}))`);
+          await tx.execute(
+            sql`SELECT pg_advisory_xact_lock(hashtext(${tenantId}::text), hashtext(lower(btrim(${p.name}))))`
+          );
+          const existing = await tx.execute(
+            sql`SELECT id FROM overhead_items WHERE tenant_id = ${tenantId}::uuid AND lower(btrim(name)) = lower(btrim(${p.name}))`
+          );
           if (existing.rows.length) throw new DuplicateCreatedSinceProposeError(p.name);
           const ins = await tx.execute(
             sql`INSERT INTO overhead_items (tenant_id, name, amount, frequency)
@@ -1664,12 +1670,6 @@ export function registerAlfredRoutes(app: Express): void {
         if (applied.status === 'race') {
           return res.status(409).json({ error: 'This confirmation token has already been used' });
         }
-        if (applied.status === 'missing') {
-          return res
-            .status(409)
-            .json({ error: 'The target overhead item no longer exists — re-propose to apply this change' });
-        }
-
         // Best-effort audit trail — logAuditEvent swallows its own errors, so
         // a logging failure never surfaces as a write failure.
         await logAuditEvent(
@@ -1756,7 +1756,7 @@ export function registerAlfredRoutes(app: Express): void {
           operation = 'update';
           itemId = row.id;
           previousAmount = parseFloat(row.amount);
-        previousFrequency = row.frequency;
+          previousFrequency = row.frequency;
           frequency = (body.frequency as string) ?? row.frequency;
         } else {
           operation = 'insert';
@@ -1803,7 +1803,13 @@ export function registerAlfredRoutes(app: Express): void {
         },
       });
     } catch (err) {
-      if (err instanceof MissingTargetError || err instanceof DuplicateCreatedSinceProposeError) return res.status(409).json({ error: 'write_conflict', message: 'The overhead item changed or was created since approval. Check and propose again.' });
+      if (err instanceof MissingTargetError || err instanceof DuplicateCreatedSinceProposeError)
+        return res
+          .status(409)
+          .json({
+            error: 'write_conflict',
+            message: 'The overhead item changed or was created since approval. Check and propose again.',
+          });
       logger.error({ err }, 'Error in POST /api/alfred/overhead');
       res.status(500).json({ error: 'Internal server error' });
     }
