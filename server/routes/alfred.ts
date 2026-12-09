@@ -1804,12 +1804,10 @@ export function registerAlfredRoutes(app: Express): void {
       });
     } catch (err) {
       if (err instanceof MissingTargetError || err instanceof DuplicateCreatedSinceProposeError)
-        return res
-          .status(409)
-          .json({
-            error: 'write_conflict',
-            message: 'The overhead item changed or was created since approval. Check and propose again.',
-          });
+        return res.status(409).json({
+          error: 'write_conflict',
+          message: 'The overhead item changed or was created since approval. Check and propose again.',
+        });
       logger.error({ err }, 'Error in POST /api/alfred/overhead');
       res.status(500).json({ error: 'Internal server error' });
     }
