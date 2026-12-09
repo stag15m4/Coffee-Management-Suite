@@ -511,11 +511,12 @@ export function registerAlfredRoutes(app: Express): void {
       const body = (req.body ?? {}) as Record<string, unknown>;
 
       // ── CONFIRM ────────────────────────────────────────────────────────
-      if (typeof body.confirmationToken === 'string' && body.confirmationToken.length > 0) {
+      if ('confirmationToken' in body) {
+        if (Object.keys(body).length !== 1 || typeof body.confirmationToken !== 'string' || !body.confirmationToken) return res.status(400).json({ error: 'invalid_confirmation', message: 'Send only confirmationToken.' });
         const token = body.confirmationToken;
         const found = await db.execute(
           sql`SELECT tenant_id, payload, summary, used_at, expires_at
-              FROM alfred_confirmation_tokens WHERE token = ${token} LIMIT 1`
+              FROM alfred_confirmation_tokens WHERE token = ${token} AND action = 'ingredients.batch_set' LIMIT 1`
         );
         const rec = found.rows[0] as any;
         if (!rec) return res.status(404).json({ error: 'Unknown confirmation token' });
@@ -562,6 +563,7 @@ export function registerAlfredRoutes(app: Express): void {
                   sql`UPDATE ingredients
                       SET cost = ${item.cost}, quantity = ${item.quantity}
                       WHERE id = ${item.item_id}::uuid AND tenant_id = ${tenantId}::uuid
+                        AND cost = ${item.previous_cost} AND quantity = ${item.previous_quantity}
                       RETURNING id, name, unit, cost, quantity`
                 );
                 if (upd.rows.length === 0) throw new MissingTargetError(item.name);
@@ -625,7 +627,7 @@ export function registerAlfredRoutes(app: Express): void {
         }
         if (applied.status === 'missing') {
           return res.status(409).json({
-            error: `"${applied.name}" no longer exists — the whole batch was NOT applied. Re-propose to apply the remaining changes.`,
+            error: `"${applied.name}" changed or no longer exists — the whole batch was NOT applied. Re-propose to apply the remaining changes.`,
           });
         }
         if (applied.status === 'duplicate') {
@@ -1596,11 +1598,12 @@ export function registerAlfredRoutes(app: Express): void {
       const body = (req.body ?? {}) as Record<string, unknown>;
 
       // ── CONFIRM ────────────────────────────────────────────────────────────
-      if (typeof body.confirmationToken === 'string' && body.confirmationToken.length > 0) {
+      if ('confirmationToken' in body) {
+        if (Object.keys(body).length !== 1 || typeof body.confirmationToken !== 'string' || !body.confirmationToken) return res.status(400).json({ error: 'invalid_confirmation', message: 'Send only confirmationToken.' });
         const token = body.confirmationToken;
         const found = await db.execute(
           sql`SELECT tenant_id, payload, summary, used_at, expires_at
-              FROM alfred_confirmation_tokens WHERE token = ${token} LIMIT 1`
+              FROM alfred_confirmation_tokens WHERE token = ${token} AND action = 'overhead.set' LIMIT 1`
         );
         const rec = found.rows[0] as any;
         if (!rec) return res.status(404).json({ error: 'Unknown confirmation token' });
@@ -1622,6 +1625,7 @@ export function registerAlfredRoutes(app: Express): void {
           amount: number;
           frequency: string;
           previous_amount: number | null;
+          previous_frequency: string | null;
         };
 
         type ApplyResult = { status: 'ok'; item: Record<string, any> } | { status: 'race' } | { status: 'missing' };
@@ -1640,11 +1644,15 @@ export function registerAlfredRoutes(app: Express): void {
               sql`UPDATE overhead_items
                   SET amount = ${p.amount}, frequency = ${p.frequency}, updated_at = NOW()
                   WHERE id = ${p.item_id}::uuid AND tenant_id = ${tenantId}::uuid
+                    AND amount = ${p.previous_amount} AND frequency = ${p.previous_frequency}
                   RETURNING id, name, amount, frequency`
             );
-            if (upd.rows.length === 0) return { status: 'missing' };
+            if (upd.rows.length === 0) throw new MissingTargetError(p.name);
             return { status: 'ok', item: upd.rows[0] as Record<string, any> };
           }
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${tenantId}::text), hashtext(lower(btrim(${p.name}))))`);
+          const existing = await tx.execute(sql`SELECT id FROM overhead_items WHERE tenant_id = ${tenantId}::uuid AND lower(btrim(name)) = lower(btrim(${p.name}))`);
+          if (existing.rows.length) throw new DuplicateCreatedSinceProposeError(p.name);
           const ins = await tx.execute(
             sql`INSERT INTO overhead_items (tenant_id, name, amount, frequency)
                 VALUES (${tenantId}::uuid, ${p.name}, ${p.amount}, ${p.frequency})
@@ -1713,6 +1721,7 @@ export function registerAlfredRoutes(app: Express): void {
       let operation: 'insert' | 'update';
       let itemId: string | null = null;
       let previousAmount: number | null = null;
+      let previousFrequency: string | null = null;
       let frequency: string;
 
       if (typeof body.id === 'string' && body.id.length > 0) {
@@ -1725,6 +1734,7 @@ export function registerAlfredRoutes(app: Express): void {
         operation = 'update';
         itemId = row.id;
         previousAmount = parseFloat(row.amount);
+        previousFrequency = row.frequency;
         frequency = (body.frequency as string) ?? row.frequency;
       } else {
         const byName = await db.execute(
@@ -1746,6 +1756,7 @@ export function registerAlfredRoutes(app: Express): void {
           operation = 'update';
           itemId = row.id;
           previousAmount = parseFloat(row.amount);
+        previousFrequency = row.frequency;
           frequency = (body.frequency as string) ?? row.frequency;
         } else {
           operation = 'insert';
@@ -1768,6 +1779,7 @@ export function registerAlfredRoutes(app: Express): void {
         amount,
         frequency,
         previous_amount: previousAmount,
+        previous_frequency: previousFrequency,
       };
 
       await db.execute(
@@ -1791,6 +1803,7 @@ export function registerAlfredRoutes(app: Express): void {
         },
       });
     } catch (err) {
+      if (err instanceof MissingTargetError || err instanceof DuplicateCreatedSinceProposeError) return res.status(409).json({ error: 'write_conflict', message: 'The overhead item changed or was created since approval. Check and propose again.' });
       logger.error({ err }, 'Error in POST /api/alfred/overhead');
       res.status(500).json({ error: 'Internal server error' });
     }
