@@ -24,7 +24,7 @@ import {
   getMonday,
   getWeekRange,
   calcNetHoursFromEntry,
-  parseHoursAndMinutes,
+  parseTipHours,
   TimeclockEntry,
 } from '@/components/tip-payout/utils';
 import {
@@ -65,6 +65,7 @@ export default function TipPayout() {
     setWeekKeyRaw(key);
   }, []);
   const [employeeHours, setEmployeeHours] = useState<Record<string, number>>({});
+  const [employeePtoHours, setEmployeePtoHours] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [approvalStatus, setApprovalStatus] = useState<'approved' | 'pending' | 'rejected' | null>(null);
   const [approving, setApproving] = useState(false);
@@ -75,11 +76,20 @@ export default function TipPayout() {
   const [savingTips, setSavingTips] = useState(false);
 
   // Hours entry - persisted to sessionStorage to survive React Query refetches
-  const hoursFormKey = `tip-payout-hours-${tenant?.id || 'default'}`;
+  const hoursFormKey = `tip-payout-hours-${tenant?.id || 'default'}-${weekKey}`;
   const [selectedEmployee, setSelectedEmployee, _clearSelectedEmployee] = usePersistedState(`${hoursFormKey}-emp`, '');
   const [hoursInput, setHoursInput, _clearHoursInput] = usePersistedState(`${hoursFormKey}-hrs`, '');
   const [minutesInput, setMinutesInput, _clearMinutesInput] = usePersistedState(`${hoursFormKey}-min`, '');
+  const [ptoHoursInput, setPtoHoursInput] = usePersistedState(`${hoursFormKey}-pto`, '');
   const [savingHours, setSavingHours] = useState(false);
+
+  // Never carry an unsaved employee/PTO entry into another location or week.
+  useEffect(() => {
+    setSelectedEmployee('');
+    setHoursInput('');
+    setMinutesInput('');
+    setPtoHoursInput('');
+  }, [tenant?.id, weekKey, setSelectedEmployee, setHoursInput, setMinutesInput, setPtoHoursInput]);
 
   // Hours verification
   const [teamHoursCheck, setTeamHoursCheck] = useState('');
@@ -179,12 +189,15 @@ export default function TipPayout() {
         if (hoursError) throw hoursError;
 
         const hoursMap: Record<string, number> = {};
+        const ptoMap: Record<string, number> = {};
         (hoursData || []).forEach((h: any) => {
           if (h.tip_employees?.name) {
             hoursMap[h.tip_employees.name] = parseFloat(h.hours) || 0;
+            ptoMap[h.tip_employees.name] = Number(h.pto_hours) || 0;
           }
         });
         setEmployeeHours(hoursMap);
+        setEmployeePtoHours(ptoMap);
         const { data: approval, error: approvalError } = await supabase
           .from('tip_payout_approvals')
           .select('status')
@@ -383,43 +396,47 @@ export default function TipPayout() {
       toast({ title: 'Please select an employee', variant: 'destructive' });
       return;
     }
-    const totalHours = parseHoursAndMinutes(hoursInput, minutesInput);
-    if (totalHours === null) {
+    const enteredHours = parseTipHours(hoursInput, minutesInput, ptoHoursInput);
+    if (enteredHours === null) {
       toast({
         title: 'Please enter a valid number of hours',
-        description: 'Hours and minutes must be zero or more, and minutes must be under 60.',
+        description:
+          'Enter worked hours separately from PTO. Values must be zero or more, minutes under 60, and the combined week no more than 168 hours.',
         variant: 'destructive',
       });
       return;
     }
+    const totalHours = enteredHours.hours;
     const employee = employees.find((e) => e.name === selectedEmployee);
     if (!employee) return;
 
     setSavingHours(true);
     try {
-      const { data: existing } = await supabase
+      const { data: existing, error: lookupError } = await supabase
         .from('tip_employee_hours')
         .select('id')
         .eq('tenant_id', tenant.id)
         .eq('employee_id', employee.id)
         .eq('week_key', weekKey)
         .maybeSingle();
+      if (lookupError) throw lookupError;
       if (existing) {
         const { error } = await supabase
           .from('tip_employee_hours')
-          .update({ hours: totalHours, updated_at: new Date().toISOString() })
+          .update({ ...enteredHours, updated_at: new Date().toISOString() })
           .eq('id', existing.id)
           .eq('tenant_id', tenant.id);
         if (error) throw error;
       } else {
         const { error } = await supabase
           .from('tip_employee_hours')
-          .insert({ tenant_id: tenant.id, employee_id: employee.id, week_key: weekKey, hours: totalHours });
+          .insert({ tenant_id: tenant.id, employee_id: employee.id, week_key: weekKey, ...enteredHours });
         if (error) throw error;
       }
       toast({ title: `${selectedEmployee}: ${formatHoursMinutes(totalHours)} saved` });
       setHoursInput('');
       setMinutesInput('');
+      setPtoHoursInput('');
       setApprovalStatus(null);
       loadWeekData();
     } catch (error: unknown) {
@@ -451,10 +468,12 @@ export default function TipPayout() {
 
   const editEmployee = (name: string, hours: number) => {
     setSelectedEmployee(name);
-    const h = Math.floor(hours);
-    const m = Math.round((hours - h) * 60);
+    const totalMinutes = Math.round(hours * 60);
+    const h = Math.floor(totalMinutes / 60);
+    const m = totalMinutes % 60;
     setHoursInput(h.toString());
     setMinutesInput(m.toString());
+    setPtoHoursInput(String(employeePtoHours[name] || 0));
   };
 
   const verifyTeamHours = () => {
@@ -897,7 +916,7 @@ export default function TipPayout() {
   // calculation in /api/tip-payouts/calculate.
   const tipEligibleNames = new Set(tipEligibleEmployees.map((e) => e.name));
   const eligibleEmployeeHours = Object.fromEntries(
-    Object.entries(employeeHours).filter(([name]) => tipEligibleNames.has(name))
+    Object.entries(employeeHours).filter(([name, hours]) => tipEligibleNames.has(name) && hours > 0)
   );
   const totalTeamHours = Object.values(eligibleEmployeeHours).reduce((a, b) => a + b, 0);
   const hourlyRate = totalTeamHours > 0 ? totalPool / totalTeamHours : 0;
@@ -998,9 +1017,17 @@ export default function TipPayout() {
                   colors={colors}
                   employees={employees}
                   employeeHours={employeeHours}
+                  employeePtoHours={employeePtoHours}
+                  ptoHoursInput={ptoHoursInput}
+                  onPtoHoursInputChange={setPtoHoursInput}
                   hourlyRate={hourlyRate}
                   selectedEmployee={selectedEmployee}
-                  onSelectedEmployeeChange={setSelectedEmployee}
+                  onSelectedEmployeeChange={(name) => {
+                    setSelectedEmployee(name);
+                    setHoursInput('');
+                    setMinutesInput('');
+                    setPtoHoursInput('');
+                  }}
                   hoursInput={hoursInput}
                   minutesInput={minutesInput}
                   onHoursInputChange={setHoursInput}

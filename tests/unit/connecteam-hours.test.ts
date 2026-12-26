@@ -154,3 +154,20 @@ describe('aggregateHoursByWeek', () => {
     expect(result.get('42')?.get('2026-08-24')).toBeCloseTo(5, 5);
   });
 });
+
+describe('PTO is excluded from Connecteam tip hours', () => {
+  it('counts 32 worked hours even alongside 8 hours of approved leave', () => {
+    const result = aggregateHoursByWeek([
+      {
+        userId: 42,
+        shifts: [shift('2026-08-24', 8), shift('2026-08-25', 8), shift('2026-08-26', 8), shift('2026-08-27', 8)],
+        timeOffs: [{ duration: 8, start: shift('2026-08-28', 8).start, end: shift('2026-08-28', 8).end }],
+      },
+    ]);
+    expect(result.get('42')?.get('2026-08-24')).toBe(32);
+  });
+  it('does not turn a PTO-only activity into worked hours', () => {
+    const result = aggregateHoursByWeek([{ userId: 42, timeOffs: [{ duration: 40 }] }]);
+    expect([...result.get('42')!.values()]).toEqual([]);
+  });
+});

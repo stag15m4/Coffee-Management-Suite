@@ -168,10 +168,11 @@ export function registerTipRoutes(app: Express): void {
           AND (te.termination_date IS NULL OR teh.week_key <= te.termination_date)
           AND (te.is_active IS DISTINCT FROM false OR te.termination_date IS NOT NULL)
           AND te.tip_eligible IS DISTINCT FROM false
+          AND teh.hours > 0
         ORDER BY te.name
       `);
 
-      const employeeRows = hoursResult.rows as any[];
+      const employeeRows = (hoursResult.rows as any[]).filter((row) => Number(row.hours) > 0);
       if (employeeRows.length === 0) {
         return res.status(400).json({ error: 'No employee hours found for this week. Add hours first.' });
       }
@@ -312,9 +313,12 @@ export function registerTipRoutes(app: Express): void {
           AND (te.termination_date IS NULL OR teh.week_key <= te.termination_date)
           AND (te.is_active IS DISTINCT FROM false OR te.termination_date IS NOT NULL)
           AND te.tip_eligible IS DISTINCT FROM false
+          AND teh.hours > 0
         ORDER BY te.name, te.id
       `);
-      const rows = hoursResult.rows as Array<{ employee_id: string; hours: string; name: string }>;
+      const rows = (hoursResult.rows as Array<{ employee_id: string; hours: string; name: string }>).filter(
+        (row) => Number(row.hours) > 0
+      );
       const hours = rows.reduce((sum, row) => sum + Number(row.hours), 0);
       if (
         !rows.length ||

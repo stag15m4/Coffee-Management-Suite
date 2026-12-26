@@ -27,8 +27,9 @@ export function TeamHoursVerify({
     <section>
       <div className="flex items-center gap-2 mb-3" style={{ color: colors.brown }}>
         <CheckCircle className="w-5 h-5" />
-        <h3 className="font-semibold text-lg">Verify Total Team Hours</h3>
+        <h3 className="font-semibold text-lg">Verify Team Worked Hours</h3>
       </div>
+      <p className="text-sm mb-3">Compare worked hours only. Exclude PTO from your reference total.</p>
       <form
         onSubmit={(e) => {
           e.preventDefault();

@@ -9,6 +9,7 @@ const tenant = '00000000-0000-0000-0000-000000000001';
 const manager = '00000000-0000-0000-0000-000000000002';
 const a = '00000000-0000-0000-0000-000000000003';
 const b = '00000000-0000-0000-0000-000000000004';
+let calculate: (req: Request, res: Response) => Promise<unknown>;
 let approve: (req: Request, res: Response) => Promise<unknown>;
 let mine: (req: Request, res: Response) => Promise<unknown>;
 const body = {
@@ -43,6 +44,7 @@ beforeEach(() => {
     .mockResolvedValueOnce({ rows: [{ id: a, approved_at: '2026-09-29T00:00:00Z' }] });
   registerTipRoutes({
     post: (path: string, handler: typeof approve) => {
+      if (path.endsWith('/calculate')) calculate = handler;
       if (path.endsWith('/approve')) approve = handler;
     },
     get: (path: string, handler: typeof mine) => {
@@ -97,5 +99,49 @@ describe('GET /api/tip-payouts/mine date-range search', () => {
     const res = await request(mine, body, { start: 'not-a-date' });
     expect(res.status).toHaveBeenCalledWith(400);
     expect(mocks.execute).not.toHaveBeenCalled();
+  });
+});
+
+describe('PTO never receives tips', () => {
+  function mockHours(rows: object[], cash = '100') {
+    mocks.execute
+      .mockReset()
+      .mockResolvedValueOnce({ rows: [{ tenant_id: tenant, role: 'manager' }] })
+      .mockResolvedValueOnce({ rows: [{ id: tenant }] })
+      .mockResolvedValueOnce({ rows: [{ cash_tips: cash, cc_tips: '0' }] })
+      .mockResolvedValueOnce({ rows });
+  }
+  it.each(['hours', 'equal'])('excludes PTO-only staff from %s distributions and rounding', async (method) => {
+    mockHours(
+      [
+        { employee_id: a, employee_name: 'A on PTO', hours: '0', pto_hours: '40' },
+        { employee_id: b, employee_name: 'B working', hours: '32', pto_hours: '8' },
+        { employee_id: manager, employee_name: 'C working', hours: '32', pto_hours: '0' },
+      ],
+      '100.01'
+    );
+    const res = await request(calculate, { ...body, distributionMethod: method });
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        totalHours: 64,
+        employees: [
+          expect.objectContaining({ employee_id: b, hours: 32, payout: 50 }),
+          expect.objectContaining({ employee_id: manager, hours: 32, payout: 50.01 }),
+        ],
+      })
+    );
+  });
+  it('rejects a positive pool with no worked hours instead of awarding it to PTO', async () => {
+    mockHours([{ employee_id: a, employee_name: 'A', hours: '0', pto_hours: '40' }]);
+    expect((await request(calculate)).status).toHaveBeenCalledWith(400);
+  });
+  it('approves only worked hours when PTO reference hours exist', async () => {
+    mockHours([
+      { employee_id: a, name: 'A', hours: '10', pto_hours: '30' },
+      { employee_id: b, name: 'B', hours: '10', pto_hours: '0' },
+      { employee_id: manager, name: 'PTO only', hours: '0', pto_hours: '40' },
+    ]);
+    mocks.execute.mockResolvedValueOnce({ rows: [{ id: a }] });
+    expect((await request(approve)).status).toHaveBeenCalledWith(201);
   });
 });

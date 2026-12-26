@@ -29,7 +29,7 @@ export const formatHoursMinutes = (decimalHours: number) => {
  * - minutes is 60 or more (partial hours belong in the Hours field)
  * - the resulting total is zero or negative
  */
-export const parseHoursAndMinutes = (hoursStr: string, minutesStr: string): number | null => {
+export const parseHoursAndMinutes = (hoursStr: string, minutesStr: string, allowZero = false): number | null => {
   const hTrimmed = hoursStr.trim();
   const mTrimmed = minutesStr.trim();
   if (hTrimmed === '' && mTrimmed === '') return null;
@@ -40,7 +40,7 @@ export const parseHoursAndMinutes = (hoursStr: string, minutesStr: string): numb
   if (hours < 0 || minutes < 0 || minutes >= 60) return null;
 
   const total = hours + minutes / 60;
-  return total > 0 ? total : null;
+  return total > 0 || (allowZero && total === 0) ? total : null;
 };
 
 export const getMonday = (date: Date = new Date()) => {
@@ -90,3 +90,14 @@ export const getWeekRange = (weekKey: string) => {
     end: sunday.toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', year: 'numeric' }),
   };
 };
+
+/** Worked and PTO hours are independent: PTO never enters the tip denominator. */
+export function parseTipHours(workedHours: string, workedMinutes: string, ptoHours: string) {
+  if (![workedHours, workedMinutes, ptoHours].some((value) => value.trim() !== '')) return null;
+  const hours = parseHoursAndMinutes(workedHours.trim() || '0', workedMinutes, true);
+  const pto = ptoHours.trim() === '' ? 0 : Number(ptoHours);
+  if (hours === null || !Number.isFinite(pto) || pto < 0 || hours > 168 || pto > 168 || hours + pto > 168) {
+    return null;
+  }
+  return { hours, pto_hours: pto };
+}

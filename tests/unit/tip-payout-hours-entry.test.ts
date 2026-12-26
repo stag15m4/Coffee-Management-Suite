@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseHoursAndMinutes } from '../../client/src/components/tip-payout/utils';
+import { parseHoursAndMinutes, parseTipHours } from '../../client/src/components/tip-payout/utils';
 
 describe('parseHoursAndMinutes', () => {
   // The defect this replaces: `parseInt(hoursInput)` silently truncated a
@@ -60,5 +60,27 @@ describe('parseHoursAndMinutes', () => {
 
   it('accepts the maximum valid minutes value', () => {
     expect(parseHoursAndMinutes('1', '59')).toBeCloseTo(1 + 59 / 60, 5);
+  });
+});
+
+describe('separate worked and PTO entry', () => {
+  it('keeps PTO outside worked hours without subtracting it twice', () => {
+    expect(parseTipHours('32', '0', '8')).toEqual({ hours: 32, pto_hours: 8 });
+    expect(parseTipHours('32', '30', '7.5')).toEqual({ hours: 32.5, pto_hours: 7.5 });
+  });
+  it('does not erase saved work from an empty form', () => {
+    expect(parseTipHours('', '', '')).toBeNull();
+  });
+  it('allows PTO-only weeks and corrections to zero worked hours', () => {
+    expect(parseTipHours('', '', '40')).toEqual({ hours: 0, pto_hours: 40 });
+    expect(parseTipHours('0', '0', '0')).toEqual({ hours: 0, pto_hours: 0 });
+  });
+  it.each(['-1', 'NaN', 'Infinity', 'eight', '169'])('rejects invalid PTO %s', (pto) => {
+    expect(parseTipHours('32', '', pto)).toBeNull();
+  });
+  it('rejects impossible combined hours and invalid worked minutes', () => {
+    expect(parseTipHours('160', '', '9')).toBeNull();
+    expect(parseTipHours('8', '-1', '8')).toBeNull();
+    expect(parseTipHours('8', '60', '8')).toBeNull();
   });
 });
