@@ -122,7 +122,8 @@ export function TimeclockImportDialog({
 
             {hasData && (
               <p className="text-xs" style={{ color: colors.brownLight }}>
-                This will replace any existing hours for these employees. Others can still be entered manually.
+                This replaces worked hours only; PTO reference hours are preserved and excluded from tips. Others can
+                still be entered manually.
               </p>
             )}
 

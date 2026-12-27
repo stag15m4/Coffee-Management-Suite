@@ -104,6 +104,8 @@ interface ConnecteamTimeActivity {
   shifts?: ConnecteamShift[];
   manualbreaks?: ConnecteamBreak[];
   manualBreaks?: ConnecteamBreak[];
+  // Connecteam returns approved leave separately. Never add it to worked hours.
+  timeOffs?: unknown[];
 }
 
 export interface SyncResult {
@@ -241,6 +243,7 @@ function breakIsUnpaid(b: ConnecteamBreak): boolean {
 /**
  * Computes net hours per (connecteam user, Monday week) from time activities.
  * Net = shift durations minus explicitly-unpaid manual breaks.
+ * timeOffs are deliberately excluded; do not subtract them from worked shifts either.
  */
 export function aggregateHoursByWeek(activities: ConnecteamTimeActivity[]): Map<string, Map<string, number>> {
   const byUser = new Map<string, Map<string, number>>();
@@ -338,6 +341,21 @@ export async function syncHoursForTenant(tenantId: string, startDate?: string, e
   }
 
   const hoursByUser = aggregateHoursByWeek(activities);
+  // The API response covers the full requested weeks. A user with leave but
+  // no work must overwrite old tip hours with zero (e.g. a work shift was
+  // corrected to PTO). Merely ignoring timeOffs would leave the old work row.
+  // Only returned users with explicit leave are handled here: an empty or
+  // malformed API response must never clear the whole mapped roster.
+  for (const activity of activities) {
+    if (!activity.timeOffs?.length) continue;
+    const weeks = hoursByUser.get(String(activity.userId))!;
+    const day = new Date(`${windowStart}T00:00:00Z`);
+    while (day.toISOString().slice(0, 10) <= windowEnd) {
+      const week = day.toISOString().slice(0, 10);
+      if (!weeks.has(week)) weeks.set(week, 0);
+      day.setUTCDate(day.getUTCDate() + 7);
+    }
+  }
 
   // Confirmed mappings only
   const mappingsResult = await db.execute(sql`
