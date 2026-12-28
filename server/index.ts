@@ -11,6 +11,7 @@ import { WebhookHandlers } from './webhookHandlers';
 import { SquareWebhookHandlers } from './squareWebhookHandlers';
 import { startSquareSyncScheduler } from './squareSync';
 import { startConnecteamSyncScheduler } from './connecteamSync';
+import { startPtoRefreshScheduler } from './ptoRefresh';
 import logger from './logger';
 
 const app = express();
@@ -368,6 +369,7 @@ app.use((req, res, next) => {
       log(`serving on port ${port}`);
       startSquareSyncScheduler();
       startConnecteamSyncScheduler();
+      startPtoRefreshScheduler();
     }
   );
 })();

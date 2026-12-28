@@ -58,10 +58,13 @@ function getDefaultFormData(): InsertTimeOffPolicy & { milestone_tiers: Mileston
     carryover_max_hours: 0,
     waiting_period_days: 0,
     eligible_roles: [],
+    eligible_employee_ids: [],
+    accrual_source: 'cms',
+    effective_date: new Date().toLocaleDateString('en-CA'),
   };
 }
 
-export function PolicyBuilder() {
+export function PolicyBuilder({ employees = [] }: { employees?: { user_profile_id?: string | null; name: string }[] }) {
   const { data: policies, isLoading } = useTimeOffPolicies();
   const createPolicy = useCreateTimeOffPolicy();
   const updatePolicy = useUpdateTimeOffPolicy();
@@ -95,11 +98,18 @@ export function PolicyBuilder() {
       carryover_max_hours: policy.carryover_max_hours,
       waiting_period_days: policy.waiting_period_days,
       eligible_roles: policy.eligible_roles,
+      eligible_employee_ids: policy.eligible_employee_ids || [],
+      accrual_source: policy.accrual_source || 'cms',
+      effective_date: policy.effective_date || new Date().toLocaleDateString('en-CA'),
     });
     setShowForm(true);
   }, []);
 
   const handleSave = useCallback(async () => {
+    if (!formData.eligible_employee_ids?.length) {
+      toast({ title: 'Select eligible employees', variant: 'destructive' });
+      return;
+    }
     if (!formData.name.trim()) {
       toast({ title: 'Policy name is required', variant: 'destructive' });
       return;
@@ -236,13 +246,65 @@ export function PolicyBuilder() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {Object.entries(POLICY_TYPE_LABELS).map(([val, label]) => (
-                      <SelectItem key={val} value={val}>
-                        {label}
-                      </SelectItem>
-                    ))}
+                    {Object.entries(POLICY_TYPE_LABELS)
+                      .filter(([val]) => val === 'accrual')
+                      .map(([val, label]) => (
+                        <SelectItem key={val} value={val}>
+                          {label}
+                        </SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Effective date</Label>
+                <Input
+                  type="date"
+                  value={formData.effective_date}
+                  onChange={(e) => setFormData((f) => ({ ...f, effective_date: e.target.value }))}
+                />
+                <Label>Worked hours source</Label>
+                <Select
+                  value={formData.accrual_source}
+                  onValueChange={(v) => setFormData((f) => ({ ...f, accrual_source: v as 'cms' | 'connecteam' }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="cms">Approved CMS timesheets</SelectItem>
+                    <SelectItem value="connecteam">Connecteam synced hours</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Label>Eligible employees</Label>
+                <div className="flex flex-wrap gap-2">
+                  {employees
+                    .filter((e) => e.user_profile_id)
+                    .map((e) => (
+                      <Badge
+                        key={e.user_profile_id}
+                        variant="outline"
+                        className="cursor-pointer"
+                        onClick={() =>
+                          setFormData((f) => ({
+                            ...f,
+                            eligible_employee_ids: f.eligible_employee_ids?.includes(e.user_profile_id!)
+                              ? f.eligible_employee_ids.filter((id) => id !== e.user_profile_id)
+                              : [...(f.eligible_employee_ids || []), e.user_profile_id!],
+                          }))
+                        }
+                        style={
+                          formData.eligible_employee_ids?.includes(e.user_profile_id!)
+                            ? { backgroundColor: colors.gold, color: colors.white }
+                            : undefined
+                        }
+                      >
+                        {e.name}
+                      </Badge>
+                    ))}
+                </div>
+                <p className="text-xs">Policies start inactive. Select employees, save, then activate when ready.</p>
               </div>
 
               {/* Categories this policy covers */}
