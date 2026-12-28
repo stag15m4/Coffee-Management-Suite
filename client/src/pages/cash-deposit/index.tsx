@@ -924,118 +924,124 @@ export default function CashDeposit() {
           comparisonDays={comparisonStats?.days}
           comparisonLabel={
             comparisonMode === 'previous'
-              ? 'Preceding equal-length span'
+              ? 'Prior period'
               : comparisonMode === 'custom'
-                ? 'Custom comparison'
-                : `${comparisonMode.toUpperCase()} ${dateRange.start.slice(0, 4)}`
+                ? 'Comparison period'
+                : comparisonMode === 'none'
+                  ? 'Comparison'
+                  : `${comparisonMode.toUpperCase()} ${dateRange.start.slice(0, 4)}`
           }
           forecastGross={forecastGross}
-          forecastCoverage={recentPace ? Math.round((recentPace.days / 30) * 100) : 0}
           recentPace={recentPace}
-          showAnnualComparison={reportPeriod === 'year'}
+          reportLabel={`${formatDateDisplay(dateRange.start)} – ${formatDateDisplay(dateRange.end > today ? today : dateRange.end)}`}
+          comparisonOpen={showPeriodControls}
           onTunePeriods={() => setShowPeriodControls((visible) => !visible)}
+          controls={
+            showPeriodControls ? (
+              <Card
+                id="cash-report-period-controls"
+                style={{ backgroundColor: colors.white, borderColor: colors.creamDark }}
+              >
+                <CardContent className="py-4 space-y-3">
+                  <div className="font-medium" style={{ color: colors.brown }}>
+                    Reporting periods
+                  </div>
+                  <div className="flex flex-wrap gap-3 items-end">
+                    <label className="text-sm">
+                      Reporting period
+                      <select
+                        value={reportPeriod}
+                        onChange={(event) => {
+                          const period = event.target.value as ReportPeriod;
+                          setReportPeriod(period);
+                          if (period !== 'custom') setDateRange(reportRange(period, today));
+                        }}
+                        className="block w-full border rounded-md px-3 py-2 mt-1 focus:outline-none focus:ring-2"
+                        style={{ backgroundColor: colors.inputBg, borderColor: colors.creamDark, color: colors.brown }}
+                      >
+                        <option value="year">Full year</option>
+                        <option value="this-week">This week</option>
+                        <option value="last-week">Last week</option>
+                        <option value="last-7">Last 7 days</option>
+                        <option value="this-month">This month</option>
+                        <option value="last-month">Last month</option>
+                        <option value="last-30">Last 30 days</option>
+                        <option value="this-quarter">This quarter</option>
+                        <option value="last-quarter">Last quarter</option>
+                        <option value="q1">Q1</option>
+                        <option value="q2">Q2</option>
+                        <option value="q3">Q3</option>
+                        <option value="q4">Q4</option>
+                        <option value="custom">Custom dates</option>
+                      </select>
+                    </label>
+                    <label className="text-sm">
+                      Comparison period
+                      <select
+                        value={comparisonMode}
+                        onChange={(event) => setComparisonMode(event.target.value as typeof comparisonMode)}
+                        className="block w-full border rounded-md px-3 py-2 mt-1 focus:outline-none focus:ring-2"
+                        style={{ backgroundColor: colors.inputBg, borderColor: colors.creamDark, color: colors.brown }}
+                      >
+                        <option value="previous">Prior equal-length period</option>
+                        <option value="q1">Q1</option>
+                        <option value="q2">Q2</option>
+                        <option value="q3">Q3</option>
+                        <option value="q4">Q4</option>
+                        <option value="custom">Custom dates</option>
+                        <option value="none">No comparison</option>
+                      </select>
+                    </label>
+                  </div>
+                  {reportPeriod === 'custom' && (
+                    <div className="flex flex-wrap gap-3 text-sm">
+                      <label>
+                        From{' '}
+                        <input
+                          type="date"
+                          value={dateRange.start}
+                          onChange={(e) => setDateRange((range) => ({ ...range, start: e.target.value }))}
+                          className="block border rounded px-2 py-1"
+                        />
+                      </label>
+                      <label>
+                        To{' '}
+                        <input
+                          type="date"
+                          value={dateRange.end}
+                          onChange={(e) => setDateRange((range) => ({ ...range, end: e.target.value }))}
+                          className="block border rounded px-2 py-1"
+                        />
+                      </label>
+                    </div>
+                  )}
+                  {comparisonMode === 'custom' && (
+                    <div className="flex flex-wrap gap-3 text-sm">
+                      <label>
+                        Compare from{' '}
+                        <input
+                          type="date"
+                          value={customComparison.start}
+                          onChange={(e) => setCustomComparison((range) => ({ ...range, start: e.target.value }))}
+                          className="block border rounded px-2 py-1"
+                        />
+                      </label>
+                      <label>
+                        Compare to{' '}
+                        <input
+                          type="date"
+                          value={customComparison.end}
+                          onChange={(e) => setCustomComparison((range) => ({ ...range, end: e.target.value }))}
+                          className="block border rounded px-2 py-1"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            ) : null
+          }
         />
-        {showPeriodControls && (
-          <Card style={{ backgroundColor: colors.white, borderColor: colors.creamDark }}>
-            <CardContent className="py-4 space-y-3">
-              <div className="font-medium" style={{ color: colors.brown }}>
-                Compare daily revenue
-              </div>
-              <div className="flex flex-wrap gap-3 items-end">
-                <label className="text-sm">
-                  Lookback period
-                  <select
-                    value={reportPeriod}
-                    onChange={(event) => {
-                      const period = event.target.value as ReportPeriod;
-                      setReportPeriod(period);
-                      if (period !== 'custom') setDateRange(reportRange(period, today));
-                    }}
-                    className="block border rounded px-3 py-2 mt-1"
-                  >
-                    <option value="year">Full year</option>
-                    <option value="this-week">This week</option>
-                    <option value="last-week">Last week</option>
-                    <option value="last-7">Last 7 days</option>
-                    <option value="this-month">This month</option>
-                    <option value="last-month">Last month</option>
-                    <option value="last-30">Last 30 days</option>
-                    <option value="this-quarter">This quarter</option>
-                    <option value="last-quarter">Last quarter</option>
-                    <option value="q1">Q1</option>
-                    <option value="q2">Q2</option>
-                    <option value="q3">Q3</option>
-                    <option value="q4">Q4</option>
-                    <option value="custom">Custom dates</option>
-                  </select>
-                </label>
-                <label className="text-sm">
-                  Compare with
-                  <select
-                    value={comparisonMode}
-                    onChange={(event) => setComparisonMode(event.target.value as typeof comparisonMode)}
-                    className="block border rounded px-3 py-2 mt-1"
-                  >
-                    <option value="previous">Preceding equal-length span</option>
-                    <option value="q1">Q1</option>
-                    <option value="q2">Q2</option>
-                    <option value="q3">Q3</option>
-                    <option value="q4">Q4</option>
-                    <option value="custom">Custom dates</option>
-                    <option value="none">No comparison</option>
-                  </select>
-                </label>
-              </div>
-              {reportPeriod === 'custom' && (
-                <div className="flex flex-wrap gap-3 text-sm">
-                  <label>
-                    From{' '}
-                    <input
-                      type="date"
-                      value={dateRange.start}
-                      onChange={(e) => setDateRange((range) => ({ ...range, start: e.target.value }))}
-                      className="block border rounded px-2 py-1"
-                    />
-                  </label>
-                  <label>
-                    To{' '}
-                    <input
-                      type="date"
-                      value={dateRange.end}
-                      onChange={(e) => setDateRange((range) => ({ ...range, end: e.target.value }))}
-                      className="block border rounded px-2 py-1"
-                    />
-                  </label>
-                </div>
-              )}
-              {comparisonMode === 'custom' && (
-                <div className="flex flex-wrap gap-3 text-sm">
-                  <label>
-                    Compare from{' '}
-                    <input
-                      type="date"
-                      value={customComparison.start}
-                      onChange={(e) => setCustomComparison((range) => ({ ...range, start: e.target.value }))}
-                      className="block border rounded px-2 py-1"
-                    />
-                  </label>
-                  <label>
-                    Compare to{' '}
-                    <input
-                      type="date"
-                      value={customComparison.end}
-                      onChange={(e) => setCustomComparison((range) => ({ ...range, end: e.target.value }))}
-                      className="block border rounded px-2 py-1"
-                    />
-                  </label>
-                </div>
-              )}
-              <p className="text-xs" style={{ color: colors.brownLight }}>
-                Quarter choices use the selected period’s year. For example, choose Q4 and compare with Q1.
-              </p>
-            </CardContent>
-          </Card>
-        )}
         {dateRange.start > dateRange.end && (
           <p className="text-sm text-red-600">Start date must be on or before end date.</p>
         )}
