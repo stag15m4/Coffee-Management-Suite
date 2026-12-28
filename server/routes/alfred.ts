@@ -477,12 +477,10 @@ export function registerAlfredRoutes(app: Express): void {
       });
     } catch {
       logger.error('Unable to retrieve incremental operating profit from QuickBooks');
-      return res
-        .status(502)
-        .json({
-          message:
-            'QuickBooks operating profit is unavailable. Check the connection and report coverage; do not estimate missing actuals.',
-        });
+      return res.status(502).json({
+        message:
+          'QuickBooks operating profit is unavailable. Check the connection and report coverage; do not estimate missing actuals.',
+      });
     }
   });
 
