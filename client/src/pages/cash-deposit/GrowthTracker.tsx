@@ -95,6 +95,7 @@ export default function GrowthTracker({ expanded, onToggle }: GrowthTrackerProps
       const key = `${y}-${m}`;
       const revenue = revenueMap[key] ?? 0;
       const hasData = key in revenueMap;
+      const isCurrentMonth = y === currentYear && m === currentMonth;
 
       // MoM: compare to previous month
       let prevKey: string;
@@ -106,7 +107,7 @@ export default function GrowthTracker({ expanded, onToggle }: GrowthTrackerProps
       const prevRevenue = revenueMap[prevKey];
       let momPct: string | null = null;
       let momPositive: boolean | null = null;
-      if (prevRevenue !== undefined && prevRevenue > 0 && hasData) {
+      if (!isCurrentMonth && prevRevenue !== undefined && prevRevenue > 0 && hasData) {
         const pct = ((revenue - prevRevenue) / prevRevenue) * 100;
         momPct = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
         momPositive = pct >= 0;
@@ -117,7 +118,7 @@ export default function GrowthTracker({ expanded, onToggle }: GrowthTrackerProps
       const yoyRevenue = revenueMap[yoyKey];
       let yoyPct: string | null = null;
       let yoyPositive: boolean | null = null;
-      if (yoyRevenue !== undefined && yoyRevenue > 0 && hasData) {
+      if (!isCurrentMonth && yoyRevenue !== undefined && yoyRevenue > 0 && hasData) {
         const pct = ((revenue - yoyRevenue) / yoyRevenue) * 100;
         yoyPct = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
         yoyPositive = pct >= 0;
@@ -126,7 +127,7 @@ export default function GrowthTracker({ expanded, onToggle }: GrowthTrackerProps
       rows.push({
         year: y,
         month: m,
-        label: `${MONTH_ABBR[m - 1]} ${y}`,
+        label: `${MONTH_ABBR[m - 1]} ${y}${isCurrentMonth ? ' (in progress)' : ''}`,
         revenue,
         hasData,
         momPct,
@@ -358,7 +359,7 @@ export default function GrowthTracker({ expanded, onToggle }: GrowthTrackerProps
           <div className="flex items-center gap-2">
             <BarChart3 className="w-4 h-4" style={{ color: colors.gold }} />
             <span className="text-sm font-semibold" style={{ color: colors.brown }}>
-              Growth Tracker
+              Monthly Growth Tracker
             </span>
             {!expanded && hasSetup && latestMom && (
               <span className="flex items-center gap-1 text-xs ml-2">

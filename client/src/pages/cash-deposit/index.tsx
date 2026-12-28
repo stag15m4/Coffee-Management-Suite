@@ -1,5 +1,5 @@
 import { getErrorMessage } from '@/lib/utils';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase, queryKeys } from '@/lib/supabase-queries';
@@ -28,6 +28,7 @@ import { DepositForm } from './DepositForm';
 import { DepositHistory } from './DepositHistory';
 import { DepositSummary } from './DepositSummary';
 import GrowthTracker from './GrowthTracker';
+import { daysBetween, precedingRange, reportRange, shiftReportDate, type ReportPeriod } from './report-period';
 
 export default function CashDeposit() {
   const { profile: _profile, tenant, branding, primaryTenant } = useAuth();
@@ -39,8 +40,7 @@ export default function CashDeposit() {
   const isChildLocation = !!tenant?.parent_tenant_id;
   const displayName = isChildLocation ? tenant?.name : branding?.company_name || tenant?.name || 'Erwin Mills Coffee';
   const orgName = primaryTenant?.name || branding?.company_name || '';
-  const today = new Date().toISOString().split('T')[0];
-  const yearStart = new Date(new Date().getFullYear(), 0, 1).toISOString().split('T')[0];
+  const today = new Date().toLocaleDateString('en-CA');
 
   const [entries, setEntries] = useState<CashEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,7 +49,21 @@ export default function CashDeposit() {
   const [showArchived, setShowArchived] = useState(false);
   const [showAdjustments, setShowAdjustments] = useState(false);
   const [showGrowthTracker, setShowGrowthTracker] = useState(false);
-  const [dateRange, setDateRange] = useState({ start: yearStart, end: today });
+  const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('year');
+  const [dateRange, setDateRange] = useState(() => reportRange('year', today));
+  const [comparisonMode, setComparisonMode] = useState<'previous' | 'q1' | 'q2' | 'q3' | 'q4' | 'custom' | 'none'>(
+    'previous'
+  );
+  const [customComparison, setCustomComparison] = useState(() => reportRange('q1', today));
+  const [showPeriodControls, setShowPeriodControls] = useState(false);
+  const [comparisonStats, setComparisonStats] = useState<{ gross: number; average: number; days: number } | null>(null);
+  const [recentPace, setRecentPace] = useState<{
+    gross: number;
+    days: number;
+    priorGross: number;
+    priorDays: number;
+  } | null>(null);
+  const loadSequence = useRef(0);
 
   // Persist form data to sessionStorage so it survives React Query refetches
   const formStorageKey = `cash-deposit-form-${tenant?.id || 'default'}`;
@@ -146,12 +160,34 @@ export default function CashDeposit() {
   };
 
   const loadEntries = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     if (!tenant?.id) {
       setLoading(false);
       return;
     }
 
     try {
+      if (dateRange.start > dateRange.end) {
+        setEntries([]);
+        setComparisonStats(null);
+        return;
+      }
+      setLoading(true);
+      setComparisonStats(null);
+      setRecentPace(null);
+      const completedDay = shiftReportDate(today, -1);
+      const recentStart = shiftReportDate(completedDay, -29);
+      const priorStart = shiftReportDate(recentStart, -30);
+      const comparison =
+        comparisonMode === 'none'
+          ? null
+          : comparisonMode === 'custom'
+            ? customComparison
+            : comparisonMode === 'previous'
+              ? dateRange.start <= today
+                ? precedingRange({ start: dateRange.start, end: dateRange.end > today ? today : dateRange.end })
+                : null
+              : reportRange(comparisonMode, `${dateRange.start.slice(0, 4)}-12-01`);
       let query = supabase
         .from('cash_activity')
         .select('*')
@@ -166,18 +202,63 @@ export default function CashDeposit() {
       const { data, error } = await query.order('drawer_date', { ascending: false });
 
       if (error) throw error;
+      if (sequence !== loadSequence.current) return;
       setEntries(data || []);
+      const { data: paceRows, error: paceError } = await supabase
+        .from('cash_activity')
+        .select('drawer_date,gross_revenue,excluded_from_average')
+        .eq('tenant_id', tenant.id)
+        .gte('drawer_date', priorStart)
+        .lte('drawer_date', completedDay);
+      if (paceError) throw paceError;
+      if (sequence !== loadSequence.current) return;
+      const recent = (paceRows || []).filter((row) => row.drawer_date >= recentStart && !row.excluded_from_average);
+      const prior30 = (paceRows || []).filter((row) => row.drawer_date < recentStart && !row.excluded_from_average);
+      setRecentPace({
+        gross: recent.reduce((sum, row) => sum + Number(row.gross_revenue || 0), 0),
+        days: recent.length,
+        priorGross: prior30.reduce((sum, row) => sum + Number(row.gross_revenue || 0), 0),
+        priorDays: prior30.length,
+      });
+      if (!comparison) {
+        setComparisonStats(null);
+        return;
+      }
+      if (comparison.start > comparison.end) return;
+      const previous = supabase
+        .from('cash_activity')
+        .select('gross_revenue,excluded_from_average')
+        .eq('tenant_id', tenant.id)
+        .gte('drawer_date', comparison.start)
+        .lte('drawer_date', comparison.end);
+      const { data: prior, error: priorError } = await previous;
+      if (priorError) throw priorError;
+      if (sequence === loadSequence.current) {
+        const included = (prior || []).filter((row) => !row.excluded_from_average);
+        setComparisonStats(
+          prior?.length
+            ? {
+                gross: prior.reduce((sum, row) => sum + Number(row.gross_revenue || 0), 0),
+                days: included.length,
+                average: included.length
+                  ? included.reduce((sum, row) => sum + Number(row.gross_revenue || 0), 0) / included.length
+                  : 0,
+              }
+            : null
+        );
+      }
     } catch (error: unknown) {
       console.error('Error loading entries:', error);
+      if (sequence !== loadSequence.current) return;
       toast({
         title: 'Error loading entries',
         description: getErrorMessage(error),
         variant: 'destructive',
       });
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [tenant?.id, dateRange, showArchived, toast]);
+  }, [tenant?.id, dateRange, comparisonMode, customComparison, showArchived, toast, today]);
 
   useEffect(() => {
     loadEntries();
@@ -595,6 +676,19 @@ export default function CashDeposit() {
     includedEntries.length > 0
       ? includedEntries.reduce((sum, e) => sum + (e.gross_revenue || 0), 0) / includedEntries.length
       : 0;
+  const lastRecorded = entries
+    .filter((e) => e.drawer_date <= today)
+    .reduce((last, e) => (e.drawer_date > last ? e.drawer_date : last), '');
+  const daysRemaining = lastRecorded ? Math.max(0, daysBetween(shiftReportDate(lastRecorded, 1), dateRange.end)) : 0;
+  const forecastGross =
+    dateRange.start <= today &&
+    dateRange.end > today &&
+    recentPace &&
+    recentPace.days >= 21 &&
+    lastRecorded &&
+    daysBetween(lastRecorded, today) <= 3
+      ? totalGross + (recentPace.gross / 30) * daysRemaining
+      : null;
 
   const diff = difference();
 
@@ -678,9 +772,38 @@ export default function CashDeposit() {
               <span style={{ color: colors.brown }} className="font-medium">
                 Date Range:
               </span>
+              <select
+                aria-label="Report period"
+                value={reportPeriod}
+                onChange={(event) => {
+                  const period = event.target.value as ReportPeriod;
+                  setReportPeriod(period);
+                  if (period !== 'custom') setDateRange(reportRange(period, today));
+                }}
+                className="rounded-md border px-3 py-2 text-sm"
+                style={{ backgroundColor: colors.creamDark, color: colors.brown }}
+              >
+                <option value="this-week">This week</option>
+                <option value="last-week">Last week</option>
+                <option value="last-7">Last 7 days</option>
+                <option value="this-month">This month</option>
+                <option value="last-month">Last month</option>
+                <option value="last-30">Last 30 days</option>
+                <option value="this-quarter">This quarter</option>
+                <option value="last-quarter">Last quarter</option>
+                <option value="q1">Q1</option>
+                <option value="q2">Q2</option>
+                <option value="q3">Q3</option>
+                <option value="q4">Q4</option>
+                <option value="year">Full year</option>
+                <option value="custom">Custom</option>
+              </select>
               <DatePickerField
                 value={dateRange.start}
-                onChange={(value) => setDateRange((prev) => ({ ...prev, start: value }))}
+                onChange={(value) => {
+                  setReportPeriod('custom');
+                  setDateRange((prev) => ({ ...prev, start: value }));
+                }}
                 className="px-4 py-2 rounded-md text-sm font-medium cursor-pointer"
                 style={{ backgroundColor: colors.creamDark, color: colors.brown }}
                 data-testid="input-date-start"
@@ -690,7 +813,10 @@ export default function CashDeposit() {
               <span style={{ color: colors.brown }}>to</span>
               <DatePickerField
                 value={dateRange.end}
-                onChange={(value) => setDateRange((prev) => ({ ...prev, end: value }))}
+                onChange={(value) => {
+                  setReportPeriod('custom');
+                  setDateRange((prev) => ({ ...prev, end: value }));
+                }}
                 className="px-4 py-2 rounded-md text-sm font-medium cursor-pointer"
                 style={{ backgroundColor: colors.creamDark, color: colors.brown }}
                 data-testid="input-date-end"
@@ -793,7 +919,126 @@ export default function CashDeposit() {
           excludedCount={excludedCount}
           totalDeposits={totalDeposits}
           totalVariance={totalVariance}
+          comparisonGross={comparisonStats?.gross}
+          comparisonAverage={comparisonStats?.average}
+          comparisonDays={comparisonStats?.days}
+          comparisonLabel={
+            comparisonMode === 'previous'
+              ? 'Preceding equal-length span'
+              : comparisonMode === 'custom'
+                ? 'Custom comparison'
+                : `${comparisonMode.toUpperCase()} ${dateRange.start.slice(0, 4)}`
+          }
+          forecastGross={forecastGross}
+          forecastCoverage={recentPace ? Math.round((recentPace.days / 30) * 100) : 0}
+          recentPace={recentPace}
+          showAnnualComparison={reportPeriod === 'year'}
+          onTunePeriods={() => setShowPeriodControls((visible) => !visible)}
         />
+        {showPeriodControls && (
+          <Card style={{ backgroundColor: colors.white, borderColor: colors.creamDark }}>
+            <CardContent className="py-4 space-y-3">
+              <div className="font-medium" style={{ color: colors.brown }}>
+                Compare daily revenue
+              </div>
+              <div className="flex flex-wrap gap-3 items-end">
+                <label className="text-sm">
+                  Lookback period
+                  <select
+                    value={reportPeriod}
+                    onChange={(event) => {
+                      const period = event.target.value as ReportPeriod;
+                      setReportPeriod(period);
+                      if (period !== 'custom') setDateRange(reportRange(period, today));
+                    }}
+                    className="block border rounded px-3 py-2 mt-1"
+                  >
+                    <option value="year">Full year</option>
+                    <option value="this-week">This week</option>
+                    <option value="last-week">Last week</option>
+                    <option value="last-7">Last 7 days</option>
+                    <option value="this-month">This month</option>
+                    <option value="last-month">Last month</option>
+                    <option value="last-30">Last 30 days</option>
+                    <option value="this-quarter">This quarter</option>
+                    <option value="last-quarter">Last quarter</option>
+                    <option value="q1">Q1</option>
+                    <option value="q2">Q2</option>
+                    <option value="q3">Q3</option>
+                    <option value="q4">Q4</option>
+                    <option value="custom">Custom dates</option>
+                  </select>
+                </label>
+                <label className="text-sm">
+                  Compare with
+                  <select
+                    value={comparisonMode}
+                    onChange={(event) => setComparisonMode(event.target.value as typeof comparisonMode)}
+                    className="block border rounded px-3 py-2 mt-1"
+                  >
+                    <option value="previous">Preceding equal-length span</option>
+                    <option value="q1">Q1</option>
+                    <option value="q2">Q2</option>
+                    <option value="q3">Q3</option>
+                    <option value="q4">Q4</option>
+                    <option value="custom">Custom dates</option>
+                    <option value="none">No comparison</option>
+                  </select>
+                </label>
+              </div>
+              {reportPeriod === 'custom' && (
+                <div className="flex flex-wrap gap-3 text-sm">
+                  <label>
+                    From{' '}
+                    <input
+                      type="date"
+                      value={dateRange.start}
+                      onChange={(e) => setDateRange((range) => ({ ...range, start: e.target.value }))}
+                      className="block border rounded px-2 py-1"
+                    />
+                  </label>
+                  <label>
+                    To{' '}
+                    <input
+                      type="date"
+                      value={dateRange.end}
+                      onChange={(e) => setDateRange((range) => ({ ...range, end: e.target.value }))}
+                      className="block border rounded px-2 py-1"
+                    />
+                  </label>
+                </div>
+              )}
+              {comparisonMode === 'custom' && (
+                <div className="flex flex-wrap gap-3 text-sm">
+                  <label>
+                    Compare from{' '}
+                    <input
+                      type="date"
+                      value={customComparison.start}
+                      onChange={(e) => setCustomComparison((range) => ({ ...range, start: e.target.value }))}
+                      className="block border rounded px-2 py-1"
+                    />
+                  </label>
+                  <label>
+                    Compare to{' '}
+                    <input
+                      type="date"
+                      value={customComparison.end}
+                      onChange={(e) => setCustomComparison((range) => ({ ...range, end: e.target.value }))}
+                      className="block border rounded px-2 py-1"
+                    />
+                  </label>
+                </div>
+              )}
+              <p className="text-xs" style={{ color: colors.brownLight }}>
+                Quarter choices use the selected period’s year. For example, choose Q4 and compare with Q1.
+              </p>
+            </CardContent>
+          </Card>
+        )}
+        {dateRange.start > dateRange.end && (
+          <p className="text-sm text-red-600">Start date must be on or before end date.</p>
+        )}
 
         {/* Growth Tracker */}
         <GrowthTracker expanded={showGrowthTracker} onToggle={() => setShowGrowthTracker(!showGrowthTracker)} />
