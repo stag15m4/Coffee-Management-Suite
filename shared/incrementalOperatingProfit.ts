@@ -78,9 +78,10 @@ export function compareOperatingProfit(current: ProfitTotals, prior: ProfitTotal
     prior,
     revenueChange,
     operatingProfitChange,
-    revenueGrowthPercent: prior.revenue > 0 ? round(revenueChange / prior.revenue * 100) : null,
-    incrementalOperatingMarginPercent: revenueChange > 0 ? round(operatingProfitChange / revenueChange * 100) : null,
-    marginUnavailableReason: revenueChange <= 0 ? 'Revenue did not increase; incremental margin is not applicable.' : null,
+    revenueGrowthPercent: prior.revenue > 0 ? round((revenueChange / prior.revenue) * 100) : null,
+    incrementalOperatingMarginPercent: revenueChange > 0 ? round((operatingProfitChange / revenueChange) * 100) : null,
+    marginUnavailableReason:
+      revenueChange <= 0 ? 'Revenue did not increase; incremental margin is not applicable.' : null,
   };
 }
 

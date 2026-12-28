@@ -8,7 +8,12 @@ import { db } from './db';
 import { sql } from 'drizzle-orm';
 import { getSupabaseAdmin } from './supabaseAdmin';
 import { encrypt, decrypt, isEncrypted } from './crypto';
-import { yearOverYearPeriods, parseOperatingTotals, compareOperatingProfit, type IncrementalProfitReport } from '../shared/incrementalOperatingProfit';
+import {
+  yearOverYearPeriods,
+  parseOperatingTotals,
+  compareOperatingProfit,
+  type IncrementalProfitReport,
+} from '../shared/incrementalOperatingProfit';
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -516,5 +521,10 @@ export async function getIncrementalOperatingProfit(tenantId: string, asOf: stri
   };
   const current = parseOperatingTotals(await fetchPeriod(periods.current), periods.current);
   const prior = parseOperatingTotals(await fetchPeriod(periods.prior, current.basis), periods.prior);
-  return { ...compareOperatingProfit(current, prior), periods, source: 'quickbooks_profit_and_loss', retrievedAt: new Date().toISOString() };
+  return {
+    ...compareOperatingProfit(current, prior),
+    periods,
+    source: 'quickbooks_profit_and_loss',
+    retrievedAt: new Date().toISOString(),
+  };
 }

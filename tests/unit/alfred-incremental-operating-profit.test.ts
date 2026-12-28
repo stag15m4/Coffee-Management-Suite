@@ -53,7 +53,13 @@ describe('Alfred operating profit read contract', () => {
     mocks.report.mockResolvedValueOnce({ incrementalOperatingMarginPercent: 56.9 });
     const res = await request();
     expect(mocks.report).toHaveBeenCalledWith(tenant, '2026-12-27');
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ tenant_id: tenant, incrementalOperatingMarginPercent: 56.9, message: expect.any(String) }));
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenant_id: tenant,
+        incrementalOperatingMarginPercent: 56.9,
+        message: expect.any(String),
+      })
+    );
   });
   it('does not substitute zero or leak upstream details when QBO fails', async () => {
     mocks.report.mockRejectedValueOnce(new Error('private upstream response'));

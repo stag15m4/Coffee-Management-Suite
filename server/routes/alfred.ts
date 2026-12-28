@@ -470,10 +470,19 @@ export function registerAlfredRoutes(app: Express): void {
       }
       const { getIncrementalOperatingProfit } = await import('../qboService');
       const report = await getIncrementalOperatingProfit(auth.tenantId, asOf as string);
-      return res.json({ tenant_id: auth.tenantId, message: 'Actual QuickBooks year-over-year operating profit comparison.', ...report });
+      return res.json({
+        tenant_id: auth.tenantId,
+        message: 'Actual QuickBooks year-over-year operating profit comparison.',
+        ...report,
+      });
     } catch {
       logger.error('Unable to retrieve incremental operating profit from QuickBooks');
-      return res.status(502).json({ message: 'QuickBooks operating profit is unavailable. Check the connection and report coverage; do not estimate missing actuals.' });
+      return res
+        .status(502)
+        .json({
+          message:
+            'QuickBooks operating profit is unavailable. Check the connection and report coverage; do not estimate missing actuals.',
+        });
     }
   });
 

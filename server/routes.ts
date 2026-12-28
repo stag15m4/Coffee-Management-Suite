@@ -1842,7 +1842,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }
       return res.json(await qboService.getIncrementalOperatingProfit(auth.tenantId, asOf as string));
     } catch {
-      return res.status(502).json({ message: 'QuickBooks operating profit is unavailable. Check the connection and report coverage.' });
+      return res
+        .status(502)
+        .json({ message: 'QuickBooks operating profit is unavailable. Check the connection and report coverage.' });
     }
   });
 

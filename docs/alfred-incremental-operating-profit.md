@@ -11,6 +11,7 @@ Show both period dates, basis and currency. For the current period, the books ma
 Results are tenant/company-wide for the connected QuickBooks realm; do not present as location-specific if that realm covers several locations.
 
 Response keys:
+
 - `current`, `prior`: revenue, operatingProfit, basis, currency.
 - `revenueChange`, `operatingProfitChange`: signed dollar differences.
 - `revenueGrowthPercent`: null if prior revenue is nonpositive.
