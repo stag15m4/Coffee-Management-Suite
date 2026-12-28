@@ -413,6 +413,9 @@ export async function syncHoursForTenant(tenantId: string, startDate?: string, e
         ON CONFLICT (employee_id, week_key)
         DO UPDATE SET hours = ${rounded}, updated_at = NOW()
       `);
+      await db.execute(
+        sql`SELECT post_connecteam_pto(${tenantId}::uuid, ${tipEmployeeId}::uuid, ${week}::date, ${rounded})`
+      );
       result.entriesUpserted++;
       weeksTouched.add(week);
     }

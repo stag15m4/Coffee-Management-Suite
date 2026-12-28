@@ -1942,6 +1942,8 @@ function TimeOffTab({
     end_date: '',
     category: 'personal' as TimeOffRequest['category'],
     reason: '',
+    policy_id: '',
+    requested_hours: '',
   });
   const [reviewNotes, setReviewNotes] = useState('');
 
@@ -1953,9 +1955,7 @@ function TimeOffTab({
   // Find the relevant balance for the selected category
   const relevantBalance = useMemo(() => {
     if (!myBalances || !activePolicies) return null;
-    const policy = activePolicies.find(
-      (p) => p.is_active && p.policy_type !== 'none' && p.categories.includes(formData.category)
-    );
+    const policy = activePolicies.find((p) => p.id === formData.policy_id);
     if (!policy) return null;
     const balance = myBalances.find((b) => b.policy_id === policy.id);
     if (!balance) return null;
@@ -1963,7 +1963,7 @@ function TimeOffTab({
       available: Math.max(0, balance.balance_hours - balance.used_hours - balance.pending_hours),
       policyName: balance.policy_name || policy.name,
     };
-  }, [myBalances, activePolicies, formData.category]);
+  }, [myBalances, activePolicies, formData.policy_id]);
 
   // Lookup balance for a given employee + category (manager view)
   const getEmployeeBalance = useCallback(
@@ -2092,10 +2092,19 @@ function TimeOffTab({
         end_date: formData.end_date,
         category: formData.category,
         reason: formData.reason || null,
+        policy_id: formData.policy_id || null,
+        requested_hours: Number(formData.requested_hours || 0),
       });
       toast({ title: 'Request submitted' });
       setShowForm(false);
-      setFormData({ start_date: '', end_date: '', category: 'personal', reason: '' });
+      setFormData({
+        start_date: '',
+        end_date: '',
+        category: 'personal',
+        reason: '',
+        policy_id: '',
+        requested_hours: '',
+      });
     } catch {
       toast({ title: 'Error', description: 'Failed to submit request.', variant: 'destructive' });
     }
@@ -2303,6 +2312,51 @@ function TimeOffTab({
                   </div>
                 )}
 
+                <div className="space-y-1.5">
+                  <Label>Paid time off</Label>
+                  <Select
+                    value={formData.policy_id || 'unpaid'}
+                    onValueChange={(v) =>
+                      setFormData((f) => ({
+                        ...f,
+                        policy_id: v === 'unpaid' ? '' : v,
+                        requested_hours: v === 'unpaid' ? '' : f.requested_hours,
+                      }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unpaid">Unpaid time off</SelectItem>
+                      {(activePolicies || [])
+                        .filter(
+                          (p) =>
+                            p.is_active &&
+                            p.policy_type !== 'none' &&
+                            p.categories.includes(formData.category) &&
+                            p.eligible_employee_ids?.includes(currentUserId)
+                        )
+                        .map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                  {formData.policy_id && (
+                    <>
+                      <Label>Paid hours requested</Label>
+                      <Input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={formData.requested_hours}
+                        onChange={(e) => setFormData((f) => ({ ...f, requested_hours: e.target.value }))}
+                      />
+                    </>
+                  )}
+                </div>
                 <div className="space-y-1.5">
                   <Label style={{ color: colors.brown }}>Reason (optional)</Label>
                   <Input
@@ -2517,6 +2571,51 @@ function TimeOffTab({
                   )}
                 </div>
                 <div className="space-y-1.5">
+                  <Label>Paid time off</Label>
+                  <Select
+                    value={formData.policy_id || 'unpaid'}
+                    onValueChange={(v) =>
+                      setFormData((f) => ({
+                        ...f,
+                        policy_id: v === 'unpaid' ? '' : v,
+                        requested_hours: v === 'unpaid' ? '' : f.requested_hours,
+                      }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unpaid">Unpaid time off</SelectItem>
+                      {(activePolicies || [])
+                        .filter(
+                          (p) =>
+                            p.is_active &&
+                            p.policy_type !== 'none' &&
+                            p.categories.includes(formData.category) &&
+                            p.eligible_employee_ids?.includes(currentUserId)
+                        )
+                        .map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                  {formData.policy_id && (
+                    <>
+                      <Label>Paid hours requested</Label>
+                      <Input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={formData.requested_hours}
+                        onChange={(e) => setFormData((f) => ({ ...f, requested_hours: e.target.value }))}
+                      />
+                    </>
+                  )}
+                </div>
+                <div className="space-y-1.5">
                   <Label style={{ color: colors.brown }}>Reason (optional)</Label>
                   <Textarea
                     value={formData.reason}
@@ -2606,7 +2705,7 @@ function TimeOffTab({
       {isManager && <TeamBalancesCard employees={employees} />}
 
       {/* Policy Builder — managers only */}
-      {isManager && <PolicyBuilder />}
+      {isManager && <PolicyBuilder employees={employees} />}
 
       {/* Blackout Dates (managers only) */}
       {canApprove && (

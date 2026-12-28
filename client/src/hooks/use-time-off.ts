@@ -10,6 +10,8 @@ export interface TimeOffRequest {
   end_date: string;
   category: 'vacation' | 'sick' | 'personal' | 'bereavement' | 'other';
   reason: string | null;
+  policy_id: string | null;
+  requested_hours: number;
   status: 'pending' | 'approved' | 'denied' | 'cancelled';
   reviewed_by: string | null;
   reviewed_at: string | null;
@@ -27,6 +29,8 @@ export type InsertTimeOffRequest = {
   end_date: string;
   category: TimeOffRequest['category'];
   reason?: string | null;
+  policy_id?: string | null;
+  requested_hours?: number;
 };
 
 function mapRequest(r: any): TimeOffRequest {
@@ -91,21 +95,23 @@ export function useCreateTimeOffRequest() {
   return useMutation({
     mutationFn: async (req: InsertTimeOffRequest) => {
       if (!tenant?.id || !user?.id) throw new Error('No tenant or user');
-      const { data, error } = await supabase
-        .from('time_off_requests')
-        .insert({
-          ...req,
-          tenant_id: tenant.id,
-          employee_id: user.id,
-        })
-        .select()
-        .single();
+      const { data, error } = await supabase.rpc('submit_time_off', {
+        t: tenant.id,
+        starts: req.start_date,
+        ends: req.end_date,
+        cat: req.category,
+        why: req.reason ?? null,
+        pid: req.policy_id ?? null,
+        hours: req.requested_hours ?? 0,
+      });
       if (error) throw error;
       return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['time-off'] });
       queryClient.invalidateQueries({ queryKey: ['time-off-mine'] });
+      queryClient.invalidateQueries({ queryKey: ['time-off-balances'] });
+      queryClient.invalidateQueries({ queryKey: ['time-off-balances-mine'] });
     },
   });
 }
@@ -124,24 +130,19 @@ export function useReviewTimeOffRequest() {
       review_notes?: string;
     }) => {
       if (!user?.id) throw new Error('No user');
-      const { data, error } = await supabase
-        .from('time_off_requests')
-        .update({
-          status,
-          reviewed_by: user.id,
-          reviewed_at: new Date().toISOString(),
-          review_notes: review_notes ?? null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', id)
-        .select()
-        .single();
+      const { data, error } = await supabase.rpc('review_time_off', {
+        rid: id,
+        new_status: status,
+        notes: review_notes ?? null,
+      });
       if (error) throw error;
       return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['time-off'] });
       queryClient.invalidateQueries({ queryKey: ['time-off-mine'] });
+      queryClient.invalidateQueries({ queryKey: ['time-off-balances'] });
+      queryClient.invalidateQueries({ queryKey: ['time-off-balances-mine'] });
     },
   });
 }
@@ -150,15 +151,14 @@ export function useCancelTimeOffRequest() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('time_off_requests')
-        .update({ status: 'cancelled' as const, updated_at: new Date().toISOString() })
-        .eq('id', id);
+      const { error } = await supabase.rpc('review_time_off', { rid: id, new_status: 'cancelled' });
       if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['time-off'] });
       queryClient.invalidateQueries({ queryKey: ['time-off-mine'] });
+      queryClient.invalidateQueries({ queryKey: ['time-off-balances'] });
+      queryClient.invalidateQueries({ queryKey: ['time-off-balances-mine'] });
     },
   });
 }

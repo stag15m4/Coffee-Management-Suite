@@ -10,7 +10,6 @@ import type { TimeClockEntry } from '@/hooks/use-time-clock';
 import type { Shift } from '@/hooks/use-shifts';
 import type { UnifiedEmployee } from '@/hooks/use-all-employees';
 import { useEmployeeTimesheetApproval, useApproveTimesheet, useRejectTimesheet } from '@/hooks/use-timesheet-approvals';
-import { useRunAccrual } from '@/hooks/use-time-off-policies';
 import { PayPeriodNav } from './PayPeriodNav';
 import { EditRequestDialog } from './EditRequestDialog';
 import { useTimeClockEdits } from '@/hooks/use-time-clock-edits';
@@ -149,7 +148,6 @@ export function EmployeeTimesheetView({
   const { data: approval } = useEmployeeTimesheetApproval(employeeId, period.start, period.end);
   const approveTimesheet = useApproveTimesheet();
   const rejectTimesheet = useRejectTimesheet();
-  const runAccrual = useRunAccrual();
 
   const empEntries = useMemo(
     () =>
@@ -345,7 +343,7 @@ export function EmployeeTimesheetView({
   /* ── approval ── */
   const handleApprove = useCallback(async () => {
     try {
-      const approved = await approveTimesheet.mutateAsync({
+      await approveTimesheet.mutateAsync({
         employeeId,
         periodStart: period.start,
         periodEnd: period.end,
@@ -353,30 +351,7 @@ export function EmployeeTimesheetView({
         entries: empEntries,
       });
 
-      let accrualWarning: string | undefined;
-      // Award PTO once; corrected-period balance adjustments require separate review.
-      if (approved.approval_count === 1 && Number(approved.total_regular_hours) > 0) {
-        try {
-          await runAccrual.mutateAsync({
-            employeeId,
-            hoursWorked: Number(approved.total_regular_hours),
-            referenceId: approved.id,
-            periodDescription: `${period.start} to ${period.end}`,
-            employeeStartDate: employee?.start_date ?? undefined,
-          });
-        } catch {
-          accrualWarning = 'PTO accrual failed. Review the employee balance separately.';
-        }
-      }
-
-      toast({
-        title: 'Timesheet approved',
-        description:
-          accrualWarning ??
-          (approved.approval_count > 1
-            ? 'PTO was not awarded again. Review any PTO balance adjustment separately.'
-            : undefined),
-      });
+      toast({ title: 'Timesheet approved' });
       setApprovalNotes('');
     } catch (error) {
       toast({
@@ -388,7 +363,7 @@ export function EmployeeTimesheetView({
         variant: 'destructive',
       });
     }
-  }, [approveTimesheet, runAccrual, employeeId, period, approvalNotes, empEntries, employee, toast]);
+  }, [approveTimesheet, employeeId, period, approvalNotes, empEntries, toast]);
 
   const handleReject = useCallback(async () => {
     try {
