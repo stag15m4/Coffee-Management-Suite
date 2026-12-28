@@ -8,6 +8,7 @@ import { db } from './db';
 import { sql } from 'drizzle-orm';
 import { getSupabaseAdmin } from './supabaseAdmin';
 import { encrypt, decrypt, isEncrypted } from './crypto';
+import { yearOverYearPeriods, parseOperatingTotals, compareOperatingProfit, type IncrementalProfitReport } from '../shared/incrementalOperatingProfit';
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -499,4 +500,21 @@ export async function getQboStatus(tenantId: string): Promise<{
     connectedAt: config?.connectedAt || null,
     lastSyncAt: config?.lastSyncAt || null,
   };
+}
+
+/** Read the authoritative signed P&L totals for matching calendar YTD periods. */
+export async function getIncrementalOperatingProfit(tenantId: string, asOf: string): Promise<IncrementalProfitReport> {
+  const periods = yearOverYearPeriods(asOf);
+  const fetchPeriod = (period: typeof periods.current, basis?: 'Cash' | 'Accrual') => {
+    const params = new URLSearchParams({
+      start_date: period.startDate,
+      end_date: period.endDate,
+      summarize_column_by: 'Total',
+      ...(basis ? { accounting_method: basis } : {}),
+    });
+    return qboApiCall(tenantId, `reports/ProfitAndLoss?${params}`);
+  };
+  const current = parseOperatingTotals(await fetchPeriod(periods.current), periods.current);
+  const prior = parseOperatingTotals(await fetchPeriod(periods.prior, current.basis), periods.prior);
+  return { ...compareOperatingProfit(current, prior), periods, source: 'quickbooks_profit_and_loss', retrievedAt: new Date().toISOString() };
 }
