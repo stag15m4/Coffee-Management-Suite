@@ -1969,7 +1969,9 @@ function TimeOffTab({
   const getEmployeeBalance = useCallback(
     (employeeId: string, category: string) => {
       if (!allBalances || !activePolicies) return null;
-      const policy = activePolicies.find((p) => p.is_active && p.policy_type !== 'none' && p.categories.includes(category as any));
+      const policy = activePolicies.find(
+        (p) => p.is_active && p.policy_type !== 'none' && p.categories.includes(category as any)
+      );
       if (!policy) return null;
       const balance = allBalances.find((b) => b.employee_id === employeeId && b.policy_id === policy.id);
       if (!balance) return null;
