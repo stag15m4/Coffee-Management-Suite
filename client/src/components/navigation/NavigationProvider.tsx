@@ -76,16 +76,22 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     // ----- Helper: build a NavItem from module config -----
     function buildModuleItem(moduleId: ModuleId): NavItem {
       const config = MODULE_NAV_CONFIG[moduleId];
-      const accessible = canAccessModule(moduleId);
+      const badge = getRolloutBadge(moduleId);
       return {
         id: config.id,
         label: getModuleLabel(config),
         href: config.route,
         icon: getModuleIcon(moduleId),
         module: moduleId,
-        isAccessible: accessible,
-        tabs: config.tabs,
-        badge: getRolloutBadge(moduleId),
+        isAccessible: true,
+        tabs: config.tabs?.filter((tab) => {
+          if (moduleId === 'calendar-workforce' && tab.id === 'time-clock') {
+            return !profile?.is_exempt || hasRole('manager');
+          }
+          if (moduleId === 'recipe-costing' && tab.id === 'recipes') return !adminViewingTenant;
+          return true;
+        }),
+        badge: badge === 'Internal' && !hasRole('manager') ? undefined : badge,
       };
     }
 
@@ -101,7 +107,10 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
       isAccessible: true,
     };
 
-    const moduleItems: NavItem[] = enabledModules.map(buildModuleItem);
+    const moduleItems: NavItem[] = enabledModules
+      .filter(canAccessModule)
+      .map(buildModuleItem)
+      .filter((item) => !item.tabs || item.tabs.length > 0);
 
     const primaryItems: NavItem[] = [dashboardItem, ...moduleItems];
 
@@ -255,7 +264,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
 
     return {
       primaryItems,
-      settingsItems,
+      settingsItems: settingsItems.filter((item) => item.isAccessible),
       utilityItems,
       adminItems,
       mobileTabItems,

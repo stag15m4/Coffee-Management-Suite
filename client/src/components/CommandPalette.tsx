@@ -71,11 +71,10 @@ const SETTINGS: CommandRoute[] = [
 ];
 
 const RECIPE_TABS: { label: string; tab: string; keywords?: string[] }[] = [
-  { label: 'Pricing Matrix', tab: 'pricing', keywords: ['prices', 'margin'] },
+  { label: 'Menu Pricing', tab: 'pricing', keywords: ['prices', 'margin'] },
   { label: 'Ingredients', tab: 'ingredients', keywords: ['ingredient', 'cost'] },
   { label: 'Recipes', tab: 'recipes', keywords: ['recipe', 'drink'] },
   { label: 'Vendors', tab: 'vendors', keywords: ['supplier', 'vendor'] },
-  { label: 'Bases', tab: 'bases', keywords: ['base', 'template'] },
   { label: 'Overhead', tab: 'overhead', keywords: ['overhead', 'labor', 'payroll'] },
   { label: 'Settings', tab: 'settings', keywords: ['export', 'minutes per drink'] },
 ];
@@ -83,7 +82,7 @@ const RECIPE_TABS: { label: string; tab: string; keywords?: string[] }[] = [
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [, setLocation] = useLocation();
-  const { user, canAccessModule, hasRole } = useAuth();
+  const { user, canAccessModule, hasRole, adminViewingTenant } = useAuth();
 
   // Cmd+K listener
   useEffect(() => {
@@ -158,10 +157,12 @@ export function CommandPalette() {
 
   const accessibleModules = MODULES.filter((m) => !m.module || canAccessModule?.(m.module));
 
-  const accessibleSettings = isManager ? SETTINGS : [];
+  const accessibleSettings = SETTINGS.filter((item) => (item.href === '/admin/users' ? isManager : hasRole('owner')));
 
   const accessibleRecipeTabs = canAccessModule?.('recipe-costing')
-    ? RECIPE_TABS.filter((t) => t.tab !== 'overhead' || hasRole?.('manager'))
+    ? RECIPE_TABS.filter(
+        (t) => (t.tab !== 'overhead' || hasRole('manager')) && (t.tab !== 'recipes' || !adminViewingTenant)
+      )
     : [];
 
   const navigate = (href: string) => {

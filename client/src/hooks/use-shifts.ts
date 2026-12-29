@@ -64,7 +64,7 @@ function mapShift(s: any): Shift {
 // Use a left join (employee_id is nullable). PostgREST syntax: !left on the FK.
 const SHIFT_SELECT = '*, employee:user_profiles!employee_id(full_name, avatar_url)';
 
-export function useShifts(startDate: string, endDate: string) {
+export function useShifts(startDate: string, endDate: string, enabled = true) {
   const { tenant } = useAuth();
   return useQuery({
     queryKey: ['shifts', tenant?.id, startDate, endDate],
@@ -82,7 +82,7 @@ export function useShifts(startDate: string, endDate: string) {
       if (error) throw error;
       return (data || []).map(mapShift);
     },
-    enabled: !!tenant?.id && !!startDate && !!endDate,
+    enabled: enabled && !!tenant?.id && !!startDate && !!endDate,
     staleTime: 30_000,
   });
 }

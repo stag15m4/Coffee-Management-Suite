@@ -1,53 +1,28 @@
 import { useAuth, type ModuleId } from '@/contexts/AuthContext';
 import { Link } from 'wouter';
-import { Lock } from 'lucide-react';
-import { MODULE_REGISTRY, getModuleIcon, getAllModuleIds } from '@/lib/module-registry';
+import { MODULE_REGISTRY, getModuleIcon } from '@/lib/module-registry';
 import { useModuleRollout } from '@/hooks/use-module-rollout';
 import { colors } from '@/lib/colors';
-
-const ALL_MODULES = getAllModuleIds();
 
 interface ModuleBarProps {
   enabledModules: ModuleId[];
 }
 
 export function ModuleBar({ enabledModules }: ModuleBarProps) {
-  const { canAccessModule } = useAuth();
+  const { canAccessModule, hasRole } = useAuth();
   const { getRolloutBadge } = useModuleRollout();
-  const disabledModules = ALL_MODULES.filter((m) => !enabledModules.includes(m));
+  const accessibleModules = enabledModules.filter(canAccessModule);
 
   return (
     <div className="space-y-3">
       {/* Enabled modules — tap-friendly grid */}
-      {enabledModules.length > 0 && (
+      {accessibleModules.length > 0 && (
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-          {enabledModules.map((moduleId) => {
+          {accessibleModules.map((moduleId) => {
             const info = MODULE_REGISTRY[moduleId];
             const Icon = getModuleIcon(moduleId);
-            const hasAccess = canAccessModule(moduleId);
-
-            if (!hasAccess) {
-              // User's role doesn't have access — show muted
-              return (
-                <div
-                  key={moduleId}
-                  className="flex flex-col items-center gap-1.5 p-3 rounded-lg opacity-40"
-                  style={{ backgroundColor: colors.cream }}
-                >
-                  <div
-                    className="w-10 h-10 rounded-lg flex items-center justify-center"
-                    style={{ backgroundColor: colors.creamDark }}
-                  >
-                    <Icon className="w-5 h-5" style={{ color: colors.brownLight }} />
-                  </div>
-                  <span className="text-xs text-center font-medium" style={{ color: colors.brownLight }}>
-                    {info.shortName}
-                  </span>
-                </div>
-              );
-            }
-
-            const rolloutBadge = getRolloutBadge(moduleId);
+            const badge = getRolloutBadge(moduleId);
+            const rolloutBadge = badge === 'Internal' && !hasRole('manager') ? undefined : badge;
             return (
               <Link key={moduleId} href={info.route}>
                 <button className="w-full flex flex-col items-center gap-1.5 p-3 rounded-lg hover:bg-gray-50 transition-colors active:scale-95 relative">
@@ -71,28 +46,6 @@ export function ModuleBar({ enabledModules }: ModuleBarProps) {
                       {rolloutBadge}
                     </span>
                   )}
-                </button>
-              </Link>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Disabled modules — compact teaser row */}
-      {disabledModules.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {disabledModules.map((moduleId) => {
-            const info = MODULE_REGISTRY[moduleId];
-            return (
-              <Link key={moduleId} href="/billing">
-                <button
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full opacity-60 hover:opacity-80 transition-opacity"
-                  style={{ backgroundColor: colors.cream }}
-                >
-                  <Lock className="w-3 h-3" style={{ color: colors.brownLight }} />
-                  <span className="text-xs" style={{ color: colors.brownLight }}>
-                    {info.shortName}
-                  </span>
                 </button>
               </Link>
             );

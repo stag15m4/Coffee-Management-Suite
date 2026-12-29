@@ -7,7 +7,7 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 const MAX_VISIBLE_TABS = 5;
 
 export function BottomTabBar() {
-  const { mobileTabItems, primaryItems, settingsItems, utilityItems } = useNavigation();
+  const { mobileTabItems, primaryItems, settingsItems, utilityItems, adminItems } = useNavigation();
   const [location, setLocation] = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -16,13 +16,15 @@ export function BottomTabBar() {
   const syntheticMore = mobileTabItems.find((item) => item.id === 'more');
   const realTabItems = mobileTabItems.filter((item) => item.id !== 'more');
 
-  const needsMoreTab = syntheticMore != null || realTabItems.length > MAX_VISIBLE_TABS;
+  const needsMoreTab =
+    syntheticMore != null ||
+    realTabItems.length > MAX_VISIBLE_TABS ||
+    utilityItems.length > 0 ||
+    settingsItems.length > 0 ||
+    adminItems.length > 0;
   const visibleTabs = needsMoreTab
     ? realTabItems.slice(0, MAX_VISIBLE_TABS - 1)
     : realTabItems.slice(0, MAX_VISIBLE_TABS);
-
-  // Items shown in the "More" sheet: remaining tab items + settings + utility
-  const overflowTabItems = needsMoreTab ? realTabItems.slice(MAX_VISIBLE_TABS - 1) : [];
 
   const moreSheetItems = primaryItems.filter((item) => !visibleTabs.some((tab) => tab.id === item.id));
 
@@ -31,7 +33,9 @@ export function BottomTabBar() {
     return location === href || location.startsWith(href + '/');
   };
 
-  const isMoreActive = needsMoreTab && overflowTabItems.some((item) => isTabActive(item.href));
+  const isMoreActive =
+    needsMoreTab &&
+    [...moreSheetItems, ...settingsItems, ...utilityItems, ...adminItems].some((item) => isTabActive(item.href));
 
   const handleNavigate = (href: string) => {
     setLocation(href);
@@ -147,11 +151,11 @@ export function BottomTabBar() {
             </div>
           )}
 
-          {utilityItems && utilityItems.length > 0 && (
+          {utilityItems.length + adminItems.length > 0 && (
             <div className="mb-4">
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2 px-2">More</p>
               <div className="space-y-1">
-                {utilityItems.map((item) => {
+                {[...utilityItems, ...adminItems].map((item) => {
                   const Icon = item.icon;
                   const active = isTabActive(item.href);
                   return (

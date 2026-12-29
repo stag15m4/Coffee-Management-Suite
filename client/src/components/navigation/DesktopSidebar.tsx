@@ -5,7 +5,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeProvider';
 import {
   ChevronDown,
-  Lock,
   LogOut,
   MapPin,
   Check,
@@ -39,7 +38,7 @@ export function DesktopSidebar({ className }: { className?: string }) {
 
   const displayName = meta.companyName || tenant?.name || 'Dashboard';
   const hasMultipleLocations = accessibleLocations.length > 1;
-  const isManager = hasRole('manager');
+  const hasSettings = settingsItems.length > 0;
 
   // Close location dropdown on outside click
   useEffect(() => {
@@ -137,7 +136,7 @@ export function DesktopSidebar({ className }: { className?: string }) {
         )}
 
         {/* Trial countdown badge */}
-        {isTrial && trialDaysLeft !== null && (
+        {hasRole('owner') && isTrial && trialDaysLeft !== null && (
           <Link href="/billing">
             <button
               className="mt-2 w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-medium transition-colors hover:opacity-90"
@@ -174,7 +173,7 @@ export function DesktopSidebar({ className }: { className?: string }) {
         ))}
 
         {/* Settings button for manager+ */}
-        {isManager && (
+        {hasSettings && (
           <>
             <button
               className="w-full flex items-center gap-2.5 px-2 py-2 rounded-md text-sm transition-colors hover:opacity-80"
@@ -276,19 +275,7 @@ function SidebarNavItem({
     if (isOnPage && hasTabs) setExpanded(true);
   }, [isOnPage, hasTabs]);
 
-  // Inaccessible item
-  if (!item.isAccessible) {
-    return (
-      <div
-        className="flex items-center gap-2.5 px-2 py-2 rounded-md text-sm opacity-40 cursor-not-allowed"
-        style={{ color: 'var(--color-secondary-light)' }}
-      >
-        <item.icon className="w-4 h-4 flex-shrink-0" />
-        <span className="truncate">{item.label}</span>
-        <Lock className="w-3 h-3 ml-auto flex-shrink-0" />
-      </div>
-    );
-  }
+  if (!item.isAccessible) return null;
 
   // Simple item (no tabs)
   if (!hasTabs) {

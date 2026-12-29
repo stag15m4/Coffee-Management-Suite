@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { LogIn, LogOut, Coffee, AlertTriangle } from 'lucide-react';
+import { KioskPin } from '@/components/staff/KioskPin';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTrialStatus } from '@/hooks/use-trial-status';
 import { EmployeeWelcomeCard } from '@/components/onboarding/EmployeeWelcomeCard';
@@ -97,7 +98,9 @@ export default function EmployeeDashboard() {
   const { user, profile, tenant, canAccessModule } = useAuth();
   const { trialExpired } = useTrialStatus();
   const { toast } = useToast();
-  const activeEntry = useActiveClockEntry();
+  const showPersonnel = canAccessModule('calendar-workforce');
+  const showClock = showPersonnel && !profile?.is_exempt;
+  const activeEntry = useActiveClockEntry(showClock);
   const clockIn = useClockIn();
   const clockOut = useClockOut();
   const startBreak = useStartBreak();
@@ -121,8 +124,8 @@ export default function EmployeeDashboard() {
   }, [monday]);
   const weekEnd = sunday.toISOString().split('T')[0];
 
-  const weekEntries = useTimeClockEntries(weekStart, weekEnd, user?.id);
-  const shifts = useShifts(weekStart, weekEnd);
+  const weekEntries = useTimeClockEntries(weekStart, weekEnd, user?.id, showClock && !!user?.id);
+  const shifts = useShifts(weekStart, weekEnd, showPersonnel);
 
   // Filter to user's shifts
   const myShifts = useMemo(
@@ -210,14 +213,15 @@ export default function EmployeeDashboard() {
             Hi, {firstName}!
           </h1>
           <p className="text-sm mt-1 opacity-70" style={{ color: 'var(--color-secondary)' }}>
-            {tenant?.name} &bull; {weekHours}h this week
+            {tenant?.name}
+            {showClock && <> &bull; {weekHours}h this week</>}
           </p>
-          {profile?.kiosk_pin && (
+          {showClock && profile?.kiosk_pin && (
             <p
               className="text-xs mt-1 font-mono tracking-widest opacity-50"
               style={{ color: 'var(--color-secondary)' }}
             >
-              Kiosk PIN: {profile.kiosk_pin}
+              Kiosk PIN: <KioskPin key={profile.id} pin={profile.kiosk_pin} />
             </p>
           )}
         </div>
@@ -237,40 +241,42 @@ export default function EmployeeDashboard() {
         <EmployeeWelcomeCard />
 
         {/* Hero Clock Button */}
-        <div className="flex flex-col items-center gap-3">
-          <button
-            disabled={busy || activeEntry.isLoading || (isClockedIn && isOnBreak)}
-            onClick={handleHeroTap}
-            className="relative flex items-center justify-center rounded-full transition-transform active:scale-95 disabled:opacity-60"
-            style={{
-              width: 120,
-              height: 120,
-              background: heroColor,
-              boxShadow: `0 4px 20px ${heroColor}44`,
-            }}
-          >
-            {/* Pulsing ring when clocked in and working */}
-            {isClockedIn && !isOnBreak && (
-              <span
-                className="absolute inset-0 rounded-full animate-ping opacity-20"
-                style={{ background: heroColor }}
-              />
-            )}
-            {!isClockedIn ? (
-              <LogIn size={32} color="#fff" />
-            ) : isOnBreak ? (
-              <Coffee size={32} color="#fff" />
-            ) : (
-              <span className="text-white font-bold text-lg">{formatElapsed(entry!.clock_in)}</span>
-            )}
-          </button>
-          <span className="text-sm font-medium" style={{ color: 'var(--color-secondary)' }}>
-            {!isClockedIn ? 'Clock In' : isOnBreak ? 'On Break' : `Since ${formatTimestamp(entry!.clock_in)}`}
-          </span>
-        </div>
+        {showClock && (
+          <div className="flex flex-col items-center gap-3">
+            <button
+              disabled={busy || activeEntry.isLoading || (isClockedIn && isOnBreak)}
+              onClick={handleHeroTap}
+              className="relative flex items-center justify-center rounded-full transition-transform active:scale-95 disabled:opacity-60"
+              style={{
+                width: 120,
+                height: 120,
+                background: heroColor,
+                boxShadow: `0 4px 20px ${heroColor}44`,
+              }}
+            >
+              {/* Pulsing ring when clocked in and working */}
+              {isClockedIn && !isOnBreak && (
+                <span
+                  className="absolute inset-0 rounded-full animate-ping opacity-20"
+                  style={{ background: heroColor }}
+                />
+              )}
+              {!isClockedIn ? (
+                <LogIn size={32} color="#fff" />
+              ) : isOnBreak ? (
+                <Coffee size={32} color="#fff" />
+              ) : (
+                <span className="text-white font-bold text-lg">{formatElapsed(entry!.clock_in)}</span>
+              )}
+            </button>
+            <span className="text-sm font-medium" style={{ color: 'var(--color-secondary)' }}>
+              {!isClockedIn ? 'Clock In' : isOnBreak ? 'On Break' : `Since ${formatTimestamp(entry!.clock_in)}`}
+            </span>
+          </div>
+        )}
 
         {/* Secondary Actions */}
-        {isClockedIn && (
+        {showClock && isClockedIn && (
           <div className="flex justify-center gap-3">
             <button
               disabled={busy}
@@ -298,40 +304,48 @@ export default function EmployeeDashboard() {
         )}
 
         {/* Next Shift */}
-        <Section title="Next Shift">
-          {nextShift ? (
-            <p className="text-sm" style={{ color: 'var(--color-secondary)' }}>
-              {formatDate(nextShift.date)} &bull; {formatTime(nextShift.start_time)}&ndash;
-              {formatTime(nextShift.end_time)}
-              {nextShift.position && <> &bull; {nextShift.position}</>}
-            </p>
-          ) : (
-            <p className="text-sm opacity-60" style={{ color: 'var(--color-secondary)' }}>
-              No upcoming shifts
-            </p>
-          )}
-        </Section>
+        {showPersonnel && (
+          <Section title="Next Shift">
+            {nextShift ? (
+              <p className="text-sm" style={{ color: 'var(--color-secondary)' }}>
+                {formatDate(nextShift.date)} &bull; {formatTime(nextShift.start_time)}&ndash;
+                {formatTime(nextShift.end_time)}
+                {nextShift.position && <> &bull; {nextShift.position}</>}
+              </p>
+            ) : (
+              <p className="text-sm opacity-60" style={{ color: 'var(--color-secondary)' }}>
+                No upcoming shifts
+              </p>
+            )}
+          </Section>
+        )}
 
         {/* This Week */}
-        <Section title="This Week">
-          {myShifts.length === 0 ? (
-            <p className="text-sm opacity-60" style={{ color: 'var(--color-secondary)' }}>
-              No shifts scheduled
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {myShifts.map((s) => (
-                <div key={s.id} className="flex items-center gap-2 text-sm" style={{ color: 'var(--color-secondary)' }}>
-                  <span className="w-10 font-medium">{formatDate(s.date).split(',')[0]}</span>
-                  <span>
-                    {formatTime(s.start_time)}&ndash;{formatTime(s.end_time)}
-                  </span>
-                  {s.position && <span className="ml-auto opacity-60">{s.position}</span>}
-                </div>
-              ))}
-            </div>
-          )}
-        </Section>
+        {showPersonnel && (
+          <Section title="This Week">
+            {myShifts.length === 0 ? (
+              <p className="text-sm opacity-60" style={{ color: 'var(--color-secondary)' }}>
+                No shifts scheduled
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {myShifts.map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex items-center gap-2 text-sm"
+                    style={{ color: 'var(--color-secondary)' }}
+                  >
+                    <span className="w-10 font-medium">{formatDate(s.date).split(',')[0]}</span>
+                    <span>
+                      {formatTime(s.start_time)}&ndash;{formatTime(s.end_time)}
+                    </span>
+                    {s.position && <span className="ml-auto opacity-60">{s.position}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Section>
+        )}
 
         <MyTipsCard />
 
