@@ -65,7 +65,7 @@ export function useActiveClockedIn(tenantId?: string) {
   });
 }
 
-export function useActiveClockEntry() {
+export function useActiveClockEntry(enabled = true) {
   const { tenant, user } = useAuth();
   return useQuery({
     queryKey: ['time-clock-active', tenant?.id, user?.id],
@@ -83,7 +83,7 @@ export function useActiveClockEntry() {
       if (error) throw error;
       return data ? mapEntry(data) : null;
     },
-    enabled: !!tenant?.id && !!user?.id,
+    enabled: enabled && !!tenant?.id && !!user?.id,
     staleTime: 15_000,
     refetchInterval: 60_000,
   });
@@ -209,7 +209,7 @@ export function useEndBreak() {
   });
 }
 
-export function useTimeClockEntries(startDate: string, endDate: string, employeeId?: string) {
+export function useTimeClockEntries(startDate: string, endDate: string, employeeId?: string, enabled = true) {
   const { tenant } = useAuth();
   return useQuery({
     queryKey: ['time-clock', tenant?.id, startDate, endDate, employeeId ?? 'all'],
@@ -229,7 +229,7 @@ export function useTimeClockEntries(startDate: string, endDate: string, employee
       if (error) throw error;
       return (data || []).map(mapEntry);
     },
-    enabled: !!tenant?.id && !!startDate && !!endDate,
+    enabled: enabled && !!tenant?.id && !!startDate && !!endDate,
     staleTime: 30_000,
   });
 }

@@ -1,3 +1,4 @@
+import { KioskPin } from '@/components/staff/KioskPin';
 import { staffIdFromEmail } from '@shared/staff-login';
 import { getErrorMessage } from '@/lib/utils';
 import { useState, useRef, useEffect } from 'react';
@@ -502,7 +503,7 @@ export default function UserProfile() {
                   className="px-3 py-2 rounded font-mono text-lg tracking-widest"
                   style={{ backgroundColor: colors.cream, color: colors.brown }}
                 >
-                  {profile.kiosk_pin}
+                  <KioskPin key={profile.id} pin={profile.kiosk_pin} />
                 </div>
                 <p className="text-xs mt-1" style={{ color: colors.brownLight }}>
                   Use this PIN to clock in/out on the shared kiosk
