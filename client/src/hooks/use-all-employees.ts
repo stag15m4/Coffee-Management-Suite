@@ -19,7 +19,7 @@ export function useAllEmployees(tenantId?: string) {
           .eq('tenant_id', tenantId)
           .eq('is_active', true),
         supabase
-          .from('tip_employees')
+          .from('staff_tip_roster')
           .select('id, name, is_active, schedule_color, user_profile_id')
           .eq('tenant_id', tenantId)
           .or('is_active.eq.true,is_active.is.null')

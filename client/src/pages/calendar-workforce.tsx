@@ -1,3 +1,4 @@
+import { SupervisorAttendance, SupervisorTimeOff } from '@/components/supervisor/ShiftDuties';
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useSearch, useLocation } from 'wouter';
 import { useComplianceCalendar, useCreateComplianceDeadline } from '@/hooks/use-compliance-calendar';
@@ -2951,12 +2952,12 @@ export default function CalendarWorkforce() {
   const isManager = hasRole('manager');
 
   // Permission-based access
-  const canManageShifts = hasPermission('manage_shifts');
-  const canDeleteShifts = hasPermission('delete_shifts');
-  const canApproveTimeOff = hasPermission('approve_time_off');
+  const canManageShifts = isManager ? hasPermission('manage_shifts') : hasPermission('edit_team_schedule');
+  const canDeleteShifts = isManager && hasPermission('delete_shifts');
+  const canApproveTimeOff = isManager && hasPermission('approve_time_off');
   const canApproveTimeEdits = isManager && hasPermission('approve_time_edits');
-  const canApproveTimesheets = hasPermission('approve_timesheets');
-  const canExportPayroll = hasPermission('export_payroll');
+  const canApproveTimesheets = isManager && hasPermission('approve_timesheets');
+  const canExportPayroll = isManager && hasPermission('export_payroll');
   const isExempt = profile?.is_exempt ?? false;
 
   const tenantId = tenant?.id ?? '';
@@ -3001,7 +3002,12 @@ export default function CalendarWorkforce() {
     { key: 'compliance', label: 'Compliance duties', icon: CalendarDays, show: true },
     { key: 'schedule', label: 'Schedule', icon: CalendarDays, show: true },
     { key: 'time-off', label: 'Time Off', icon: Plane, show: true },
-    { key: 'time-clock', label: 'Time Clock', icon: Clock, show: !isExempt || isManager },
+    {
+      key: 'time-clock',
+      label: 'Time Clock',
+      icon: Clock,
+      show: !isExempt || isManager || hasPermission('view_team_attendance'),
+    },
   ];
 
   return (
@@ -3051,6 +3057,8 @@ export default function CalendarWorkforce() {
             employees={employees}
           />
         )}
+        {activeTab === 'time-off' && !isManager && hasPermission('view_team_time_off') && <SupervisorTimeOff />}
+        {activeTab === 'time-clock' && !isManager && hasPermission('view_team_attendance') && <SupervisorAttendance />}
         {activeTab === 'time-off' && (
           <TimeOffTab
             tenantId={tenantId}

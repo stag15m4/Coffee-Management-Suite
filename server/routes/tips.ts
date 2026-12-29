@@ -123,10 +123,10 @@ export function registerTipRoutes(app: Express): void {
         return res.status(403).json({ error: 'Not authorized for this tenant' });
       }
 
-      // Require at least lead role
-      const allowedRoles = ['lead', 'manager', 'owner'];
+      // Require manager or owner
+      const allowedRoles = ['manager', 'owner'];
       if (!allowedRoles.includes(profile.role)) {
-        return res.status(403).json({ error: 'Insufficient role. Requires lead, manager, or owner.' });
+        return res.status(403).json({ error: 'Insufficient role. Requires manager or owner.' });
       }
 
       const tenantId = body.tenantId;

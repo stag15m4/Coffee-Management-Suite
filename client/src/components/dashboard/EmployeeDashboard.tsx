@@ -1,3 +1,5 @@
+import { useStaffTasks } from '@/components/supervisor/ShiftDuties';
+import { Link } from 'wouter';
 import { useState, useEffect, useMemo } from 'react';
 import { LogIn, LogOut, Coffee, AlertTriangle } from 'lucide-react';
 import { KioskPin } from '@/components/staff/KioskPin';
@@ -18,8 +20,6 @@ import type { TimeClockEntry } from '@/hooks/use-time-clock';
 import { useShifts } from '@/hooks/use-shifts';
 import type { Shift } from '@/hooks/use-shifts';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/lib/supabase-queries';
-import { useQuery } from '@tanstack/react-query';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -86,14 +86,6 @@ function formatElapsed(clockInTime: string): string {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
-interface AdminTask {
-  id: string;
-  title: string;
-  priority: string;
-  status: string;
-  due_date: string | null;
-}
-
 export default function EmployeeDashboard() {
   const { user, profile, tenant, canAccessModule } = useAuth();
   const { trialExpired } = useTrialStatus();
@@ -135,25 +127,9 @@ export default function EmployeeDashboard() {
   const nextShift = useMemo(() => getNextShift(myShifts), [myShifts]);
   const weekHours = useMemo(() => calcWeekHours(weekEntries.data ?? []), [weekEntries.data]);
 
-  // Tasks (only when module enabled)
   const showTasks = canAccessModule('admin-tasks');
-  const tasks = useQuery<AdminTask[]>({
-    queryKey: ['employee-tasks', profile?.id],
-    queryFn: async () => {
-      if (!profile?.id) return [];
-      const { data, error } = await supabase
-        .from('admin_tasks')
-        .select('id, title, priority, status, due_date')
-        .eq('assigned_to', profile.id)
-        .in('status', ['pending', 'in_progress'])
-        .order('due_date', { ascending: true })
-        .limit(5);
-      if (error) throw error;
-      return data ?? [];
-    },
-    enabled: showTasks && !!profile?.id,
-    staleTime: 60_000,
-  });
+  const tasks = useStaffTasks(showTasks);
+  const pendingTasks = (tasks.data || []).filter((t) => t.status !== 'completed').slice(0, 5);
 
   // Derived state
   const entry = activeEntry.data;
@@ -196,13 +172,6 @@ export default function EmployeeDashboard() {
 
   // Hero button styles
   const heroColor = !isClockedIn ? '#22c55e' : isOnBreak ? '#f59e0b' : 'var(--color-primary)';
-
-  const priorityColors: Record<string, string> = {
-    urgent: '#ef4444',
-    high: '#f59e0b',
-    medium: '#3b82f6',
-    low: '#6b7280',
-  };
 
   return (
     <div className="min-h-screen pb-8" style={{ background: 'var(--color-accent)' }}>
@@ -352,28 +321,17 @@ export default function EmployeeDashboard() {
         {/* Outstanding bulk orders — visible to leads+ with order access */}
         {canAccessModule('bulk-ordering') && <OutstandingOrdersCard />}
 
-        {/* My Tasks */}
-        {showTasks && (tasks.data?.length ?? 0) > 0 && (
-          <Section title={`My Tasks (${tasks.data!.length})`}>
+        {showTasks && (
+          <Section title="Tasks">
             <div className="space-y-2">
-              {tasks.data!.map((t) => (
-                <div key={t.id} className="flex items-start gap-2 text-sm" style={{ color: 'var(--color-secondary)' }}>
-                  <span
-                    className="mt-0.5 h-3.5 w-3.5 rounded border flex-shrink-0"
-                    style={{ borderColor: 'var(--color-secondary)' }}
-                  />
-                  <span className="flex-1">{t.title}</span>
-                  <span
-                    className="text-xs px-1.5 py-0.5 rounded-full font-medium flex-shrink-0"
-                    style={{
-                      background: `${priorityColors[t.priority] ?? '#6b7280'}18`,
-                      color: priorityColors[t.priority] ?? '#6b7280',
-                    }}
-                  >
-                    {t.priority}
-                  </span>
+              {pendingTasks.map((task) => (
+                <div key={task.id} className="text-sm">
+                  {task.title}
                 </div>
               ))}
+              <Link href="/admin-tasks" className="text-sm font-medium underline">
+                View tasks
+              </Link>
             </div>
           </Section>
         )}

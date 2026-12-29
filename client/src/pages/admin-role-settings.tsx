@@ -9,6 +9,7 @@ import {
   type TenantRoleSetting,
   type PermissionKey,
 } from '@/hooks/use-role-settings';
+import { SUPERVISOR_PERMISSIONS } from '@/lib/supervisor-access';
 import { CoffeeLoader } from '@/components/CoffeeLoader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -172,33 +173,52 @@ export default function AdminRoleSettings() {
                       </div>
 
                       {/* Permission toggles by category */}
-                      {Object.entries(PERM_GROUPS).map(([category, perms]) => (
-                        <div key={category}>
-                          <p
-                            className="text-xs font-semibold uppercase tracking-wide mb-2"
-                            style={{ color: colors.brownLight }}
-                          >
-                            {category}
-                          </p>
-                          <div className="space-y-2">
-                            {perms.map((perm) => (
-                              <div
-                                key={perm.key}
-                                className="flex items-center justify-between p-2 rounded-lg"
-                                style={{ backgroundColor: colors.cream }}
-                              >
-                                <span className="text-sm" style={{ color: colors.brown }}>
-                                  {perm.label}
-                                </span>
-                                <Switch
-                                  checked={getEditedValue(setting, perm.key) as boolean}
-                                  onCheckedChange={(checked) => setField(setting.id, perm.key, checked)}
-                                />
-                              </div>
-                            ))}
+                      {Object.entries(PERM_GROUPS)
+                        .map(
+                          ([category, perms]) =>
+                            [
+                              category,
+                              perms.filter((perm) => {
+                                if (role === 'lead') return perm.key in SUPERVISOR_PERMISSIONS;
+                                if (role === 'employee') return false;
+                                return ![
+                                  'view_team_attendance',
+                                  'view_team_time_off',
+                                  'submit_cash_deposits',
+                                  'publish_operational_documents',
+                                  'edit_team_schedule',
+                                ].includes(perm.key);
+                              }),
+                            ] as const
+                        )
+                        .filter(([, perms]) => perms.length > 0)
+                        .map(([category, perms]) => (
+                          <div key={category}>
+                            <p
+                              className="text-xs font-semibold uppercase tracking-wide mb-2"
+                              style={{ color: colors.brownLight }}
+                            >
+                              {category}
+                            </p>
+                            <div className="space-y-2">
+                              {perms.map((perm) => (
+                                <div
+                                  key={perm.key}
+                                  className="flex items-center justify-between p-2 rounded-lg"
+                                  style={{ backgroundColor: colors.cream }}
+                                >
+                                  <span className="text-sm" style={{ color: colors.brown }}>
+                                    {perm.label}
+                                  </span>
+                                  <Switch
+                                    checked={getEditedValue(setting, perm.key) === true}
+                                    onCheckedChange={(checked) => setField(setting.id, perm.key, checked)}
+                                  />
+                                </div>
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        ))}
                     </>
                   )}
                 </CardContent>

@@ -3,11 +3,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { MODULE_IDS, MODULE_REGISTRY, type ModuleId, type UserRole } from '../../client/src/lib/module-registry';
 
+import { roleCanAccessModule } from '../../client/src/lib/supervisor-access';
+import type { TenantRoleSetting } from '../../client/src/hooks/use-role-settings';
+
 const state = vi.hoisted(() => ({
   role: 'employee' as UserRole,
   exempt: false,
   viewingTenant: false,
   enabled: [] as ModuleId[],
+  settings: null as TenantRoleSetting[] | null,
 }));
 const hierarchy: Record<UserRole, number> = { employee: 1, lead: 2, manager: 3, owner: 4 };
 vi.mock('@/contexts/AuthContext', () => ({
@@ -16,8 +20,9 @@ vi.mock('@/contexts/AuthContext', () => ({
     user: { id: 'staff' },
     tenant: { id: 'tenant', name: 'Shop' },
     enabledModules: state.enabled,
-    canAccessModule: (id: ModuleId) =>
-      state.enabled.includes(id) && hierarchy[state.role] >= hierarchy[MODULE_REGISTRY[id].minRole],
+    canAccessModule: (id: ModuleId) => roleCanAccessModule(state.role, state.settings, state.enabled, id),
+    hasPermission: (key: keyof TenantRoleSetting) =>
+      state.role === 'lead' && state.settings?.find((r) => r.role === 'lead')?.[key] === true,
     hasRole: (role: UserRole) => hierarchy[state.role] >= hierarchy[role],
     isPlatformAdmin: false,
     adminViewingTenant: state.viewingTenant,
@@ -53,8 +58,13 @@ import { ProtectedRoute } from '../../client/src/components/ProtectedRoute';
 import { KioskPin } from '../../client/src/components/staff/KioskPin';
 import { ModuleBar } from '../../client/src/components/dashboard/ModuleBar';
 
-function renderNavigation(role: UserRole, enabled: ModuleId[] = [...MODULE_IDS], exempt = false) {
-  Object.assign(state, { role, enabled, exempt, viewingTenant: false });
+function renderNavigation(
+  role: UserRole,
+  enabled: ModuleId[] = [...MODULE_IDS],
+  exempt = false,
+  settings: TenantRoleSetting[] | null = null
+) {
+  Object.assign(state, { role, enabled, exempt, settings, viewingTenant: false });
   let nav!: NavigationContextType;
   function Capture() {
     nav = useNavigation();
@@ -79,7 +89,7 @@ describe('permission-aware navigation', () => {
     'exposes only modules allowed for %s in every nav collection',
     (role) => {
       const { nav, markup } = renderNavigation(role);
-      const allowed = MODULE_IDS.filter((id) => hierarchy[role] >= hierarchy[MODULE_REGISTRY[id].minRole]);
+      const allowed = MODULE_IDS.filter((id) => roleCanAccessModule(role, null, [...MODULE_IDS], id));
       expect(nav.primaryItems.map((item) => item.id)).toEqual(['dashboard', ...allowed]);
       expect(nav.primaryItems.every((item) => item.isAccessible)).toBe(true);
       expect(nav.mobileTabItems.every((item) => item.isAccessible)).toBe(true);
@@ -120,6 +130,19 @@ describe('permission-aware navigation', () => {
     );
     expect(html).toContain('Access Denied');
     expect(html).not.toContain('Restricted data');
+  });
+  it('shows delegated cash deposit and purchasing only when enabled for a lead', () => {
+    const settings = [{ role: 'lead', submit_cash_deposits: true, manage_orders: true }] as TenantRoleSetting[];
+    const { nav } = renderNavigation('lead', ['cash-deposit', 'bulk-ordering', 'tip-payout'], false, settings);
+    expect(nav.primaryItems.map((item) => item.id)).toEqual(['dashboard', 'cash-deposit', 'bulk-ordering']);
+    expect(
+      renderNavigation('employee', ['cash-deposit', 'bulk-ordering'], false, settings).nav.primaryItems.map(
+        (item) => item.id
+      )
+    ).toEqual(['dashboard']);
+    expect(renderNavigation('lead', [], false, settings).nav.primaryItems.map((item) => item.id)).toEqual([
+      'dashboard',
+    ]);
   });
   it('masks the actual PIN in rendered markup until intentionally revealed', () => {
     const html = renderToStaticMarkup(<KioskPin pin="7539" />);

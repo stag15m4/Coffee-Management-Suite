@@ -2,9 +2,15 @@ import { createContext, useContext, useEffect, useState, useCallback, useRef, us
 import { supabase } from '@/lib/supabase-queries';
 import type { User, Session } from '@supabase/supabase-js';
 import type { PermissionKey, TenantRoleSetting } from '@/hooks/use-role-settings';
-import { getAllModuleIds, MODULE_REGISTRY, type ModuleId } from '@/lib/module-registry';
+import { getAllModuleIds, type ModuleId } from '@/lib/module-registry';
 import { createSessionResumeHandler } from '@/lib/session-resume';
 import { getErrorMessage } from '@/lib/utils';
+import {
+  roleCanAccessModule,
+  supervisorHasPermission,
+  SUPERVISOR_PERMISSIONS,
+  type SupervisorPermission,
+} from '@/lib/supervisor-access';
 
 export type UserRole = 'owner' | 'manager' | 'lead' | 'employee';
 
@@ -504,24 +510,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return roleHierarchy[profile.role] >= roleHierarchy[requiredRole];
   };
 
-  const canAccessModule = (module: ModuleId): boolean => {
-    if (!profile) return false;
-
-    // First check if the module is enabled for this tenant's subscription
-    if (!enabledModules.includes(module)) {
-      return false;
-    }
-
-    // Then check if the user's role has access to this module type
-    const def = MODULE_REGISTRY[module as ModuleId];
-    return def ? hasRole(def.minRole) : false;
-  };
+  const canAccessModule = (module: ModuleId): boolean =>
+    roleCanAccessModule(profile?.role, roleSettings, enabledModules, module);
 
   const hasPermission = useCallback(
     (permission: PermissionKey): boolean => {
       if (!profile) return false;
       // Owner always has everything
       if (profile.role === 'owner') return true;
+
+      if (profile.role === 'lead') {
+        if (permission in SUPERVISOR_PERMISSIONS) {
+          return supervisorHasPermission(
+            profile.role,
+            roleSettings,
+            enabledModules,
+            permission as SupervisorPermission
+          );
+        }
+        // Existing broad permissions are deliberately not delegable.
+        // Use the new narrowly scoped controls instead.
+        return false;
+      }
+      if (profile.role === 'employee') return false;
 
       if (roleSettings) {
         const mySetting = roleSettings.find((s) => s.role === profile.role);
@@ -567,7 +578,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
       return defaults[profile.role]?.has(permission) ?? false;
     },
-    [profile, roleSettings]
+    [profile, roleSettings, enabledModules]
   );
 
   const getRoleDisplayName = useCallback(

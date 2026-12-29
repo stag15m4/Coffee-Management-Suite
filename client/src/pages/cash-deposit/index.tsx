@@ -1,3 +1,4 @@
+import { SupervisorDeposit } from '@/components/supervisor/ShiftDuties';
 import { getErrorMessage } from '@/lib/utils';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -31,6 +32,11 @@ import GrowthTracker from './GrowthTracker';
 import { daysBetween, precedingRange, reportRange, shiftReportDate, type ReportPeriod } from './report-period';
 
 export default function CashDeposit() {
+  const { hasRole, tenant } = useAuth();
+  return hasRole('manager') ? <ManagerCashDeposit /> : <SupervisorDeposit key={tenant?.id} />;
+}
+
+function ManagerCashDeposit() {
   const { profile: _profile, tenant, branding, primaryTenant } = useAuth();
   const { toast } = useToast();
   const { confirm, ConfirmDialog } = useConfirmDialog();
