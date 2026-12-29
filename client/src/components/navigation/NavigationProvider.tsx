@@ -61,7 +61,8 @@ const NavigationContext = createContext<NavigationContextType | undefined>(undef
 // ---------------------------------------------------------------------------
 
 export function NavigationProvider({ children }: { children: React.ReactNode }) {
-  const { profile, enabledModules, canAccessModule, hasRole, isPlatformAdmin, adminViewingTenant } = useAuth();
+  const { profile, enabledModules, canAccessModule, hasRole, hasPermission, isPlatformAdmin, adminViewingTenant } =
+    useAuth();
 
   const { termPlural } = useTerm();
   const { getRolloutBadge } = useModuleRollout();
@@ -86,7 +87,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
         isAccessible: true,
         tabs: config.tabs?.filter((tab) => {
           if (moduleId === 'calendar-workforce' && tab.id === 'time-clock') {
-            return !profile?.is_exempt || hasRole('manager');
+            return !profile?.is_exempt || hasRole('manager') || hasPermission('view_team_attendance');
           }
           if (moduleId === 'recipe-costing' && tab.id === 'recipes') return !adminViewingTenant;
           return true;
@@ -273,6 +274,7 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     enabledModules,
     canAccessModule,
     hasRole,
+    hasPermission,
     isPlatformAdmin,
     adminViewingTenant,
     profile,

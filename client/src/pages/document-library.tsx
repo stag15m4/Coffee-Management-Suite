@@ -119,7 +119,7 @@ interface UploadDialogProps {
 }
 
 function UploadDocumentDialog({ open, onOpenChange, categories, userId }: UploadDialogProps) {
-  const { tenant } = useAuth();
+  const { tenant, hasRole } = useAuth();
   const { toast } = useToast();
   const createDocument = useCreateDocument();
   const { data: members = [] } = useTenantMembers();
@@ -296,11 +296,13 @@ function UploadDocumentDialog({ open, onOpenChange, categories, userId }: Upload
                 <SelectValue />
               </SelectTrigger>
               <SelectContent style={{ backgroundColor: colors.white }}>
-                {ROLE_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
+                {ROLE_OPTIONS.filter((opt) => hasRole('manager') || ['employee', 'lead'].includes(opt.value)).map(
+                  (opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  )
+                )}
               </SelectContent>
             </Select>
           </div>
@@ -392,6 +394,7 @@ interface EditDialogProps {
 }
 
 function EditDocumentDialog({ document, open, onOpenChange, categories }: EditDialogProps) {
+  const { hasRole } = useAuth();
   const { toast } = useToast();
   const updateDocument = useUpdateDocument();
   const { data: members = [] } = useTenantMembers();
@@ -491,11 +494,13 @@ function EditDocumentDialog({ document, open, onOpenChange, categories }: EditDi
                 <SelectValue />
               </SelectTrigger>
               <SelectContent style={{ backgroundColor: colors.white }}>
-                {ROLE_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
+                {ROLE_OPTIONS.filter((opt) => hasRole('manager') || ['employee', 'lead'].includes(opt.value)).map(
+                  (opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  )
+                )}
               </SelectContent>
             </Select>
           </div>
@@ -821,6 +826,7 @@ function AckDetailDialog({ document, open, onOpenChange }: AckDetailDialogProps)
 interface DocumentCardProps {
   doc: Document;
   canManage: boolean;
+  canDelete: boolean;
   currentUserId: string;
   onEdit: (doc: Document) => void;
   onDelete: (doc: Document) => void;
@@ -828,7 +834,16 @@ interface DocumentCardProps {
   onViewAcks: (doc: Document) => void;
 }
 
-function DocumentCard({ doc, canManage, currentUserId, onEdit, onDelete, onPreview, onViewAcks }: DocumentCardProps) {
+function DocumentCard({
+  doc,
+  canManage,
+  canDelete,
+  currentUserId,
+  onEdit,
+  onDelete,
+  onPreview,
+  onViewAcks,
+}: DocumentCardProps) {
   const { toast } = useToast();
   const acknowledge = useAcknowledgeDocument();
   const reviewDocument = useReviewDocument();
@@ -934,16 +949,18 @@ function DocumentCard({ doc, canManage, currentUserId, onEdit, onDelete, onPrevi
                       <RotateCcw className="w-3.5 h-3.5" /> Mark Reviewed
                     </button>
                   )}
-                  <button
-                    className="w-full text-left px-3 py-2 text-sm flex items-center gap-2 hover:opacity-70"
-                    style={{ color: '#DC2626' }}
-                    onClick={() => {
-                      onDelete(doc);
-                      setShowActions(false);
-                    }}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" /> Delete
-                  </button>
+                  {canDelete && (
+                    <button
+                      className="w-full text-left px-3 py-2 text-sm flex items-center gap-2 hover:opacity-70"
+                      style={{ color: '#DC2626' }}
+                      onClick={() => {
+                        onDelete(doc);
+                        setShowActions(false);
+                      }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -1049,7 +1066,7 @@ function DocumentCard({ doc, canManage, currentUserId, onEdit, onDelete, onPrevi
 // ---------------------------------------------------------------------------
 
 export default function DocumentLibrary() {
-  const { hasRole, user, tenant } = useAuth();
+  const { hasRole, hasPermission, user, tenant } = useAuth();
   const { toast } = useToast();
   const { data: categories = [], isLoading: catLoading } = useDocumentCategories();
   const seedDefaults = useSeedDefaultCategories();
@@ -1068,7 +1085,7 @@ export default function DocumentLibrary() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [ackDetailDoc, setAckDetailDoc] = useState<Document | null>(null);
 
-  const canManage = hasRole('lead');
+  const canManage = hasRole('manager') || hasPermission('publish_operational_documents');
   const isOwner = hasRole('owner');
 
   // Resolve signed URL for preview (avoids cross-origin redirect issues on iPad Safari)
@@ -1248,7 +1265,11 @@ export default function DocumentLibrary() {
             <DocumentCard
               key={doc.id}
               doc={doc}
-              canManage={canManage}
+              canManage={
+                hasRole('manager') ||
+                (canManage && doc.uploaded_by === user?.id && ['employee', 'lead'].includes(doc.min_role_required))
+              }
+              canDelete={hasRole('manager')}
               currentUserId={user?.id || ''}
               onEdit={setEditDoc}
               onDelete={handleDelete}

@@ -90,7 +90,7 @@ function formatAddress(m: TeamMember): string | null {
 }
 
 export default function MyTeam() {
-  const { profile, tenant, branding, primaryTenant, canAccessModule } = useAuth();
+  const { profile, tenant, branding, primaryTenant, canAccessModule, hasRole } = useAuth();
   const [, setLocation] = useLocation();
   const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
@@ -164,7 +164,7 @@ export default function MyTeam() {
       }
 
       // Cash Deposits (if user has access)
-      if (canAccessModule('cash-deposit')) {
+      if (hasRole('manager') && canAccessModule('cash-deposit')) {
         try {
           const { data: cashData } = await supabase
             .from('cash_activity')
@@ -202,7 +202,7 @@ export default function MyTeam() {
       }
 
       // Admin Tasks (if user has access)
-      if (canAccessModule('admin-tasks')) {
+      if (hasRole('manager') && canAccessModule('admin-tasks')) {
         try {
           const { data: _tasksData, count } = await supabase
             .from('admin_tasks')
@@ -487,189 +487,191 @@ export default function MyTeam() {
               </div>
 
               {/* Stats Section */}
-              <div className="border-t pt-4" style={{ borderColor: colors.creamDark }}>
-                <h4 className="font-semibold mb-4" style={{ color: colors.brown }}>
-                  Activity & Stats
-                </h4>
+              {hasRole('manager') && (
+                <div className="border-t pt-4" style={{ borderColor: colors.creamDark }}>
+                  <h4 className="font-semibold mb-4" style={{ color: colors.brown }}>
+                    Activity & Stats
+                  </h4>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Tip Payouts */}
-                  <Card style={{ backgroundColor: colors.cream }}>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm flex items-center justify-between">
-                        <span style={{ color: colors.brown }}>Tip Payouts</span>
-                        {!canAccessModule('tip-payout') && (
-                          <Lock className="w-4 h-4" style={{ color: colors.brownLight }} />
-                        )}
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      {canAccessModule('tip-payout') ? (
-                        memberStats?.tipPayouts ? (
-                          <div className="space-y-1">
-                            <p className="text-2xl font-bold" style={{ color: colors.brown }}>
-                              {memberStats.tipPayouts.totalHours}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Tip Payouts */}
+                    <Card style={{ backgroundColor: colors.cream }}>
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-sm flex items-center justify-between">
+                          <span style={{ color: colors.brown }}>Tip Payouts</span>
+                          {!canAccessModule('tip-payout') && (
+                            <Lock className="w-4 h-4" style={{ color: colors.brownLight }} />
+                          )}
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        {canAccessModule('tip-payout') ? (
+                          memberStats?.tipPayouts ? (
+                            <div className="space-y-1">
+                              <p className="text-2xl font-bold" style={{ color: colors.brown }}>
+                                {memberStats.tipPayouts.totalHours}
+                              </p>
+                              <p className="text-xs" style={{ color: colors.brownLight }}>
+                                hours in last {memberStats.tipPayouts.recentWeeks} weeks
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="text-sm" style={{ color: colors.brownLight }}>
+                              No tip data available
                             </p>
-                            <p className="text-xs" style={{ color: colors.brownLight }}>
-                              hours in last {memberStats.tipPayouts.recentWeeks} weeks
-                            </p>
-                          </div>
+                          )
                         ) : (
-                          <p className="text-sm" style={{ color: colors.brownLight }}>
-                            No tip data available
-                          </p>
-                        )
-                      ) : (
-                        <div className="space-y-2">
-                          <p className="text-sm" style={{ color: colors.brownLight }}>
-                            Upgrade to view tip statistics
-                          </p>
-                          <Button
-                            size="sm"
-                            style={{ backgroundColor: colors.gold, color: colors.white }}
-                            onClick={() => setLocation('/billing')}
-                          >
-                            <TrendingUp className="w-3 h-3 mr-1" />
-                            Upgrade
-                          </Button>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
+                          <div className="space-y-2">
+                            <p className="text-sm" style={{ color: colors.brownLight }}>
+                              Upgrade to view tip statistics
+                            </p>
+                            <Button
+                              size="sm"
+                              style={{ backgroundColor: colors.gold, color: colors.white }}
+                              onClick={() => setLocation('/billing')}
+                            >
+                              <TrendingUp className="w-3 h-3 mr-1" />
+                              Upgrade
+                            </Button>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
 
-                  {/* Cash Deposits */}
-                  <Card style={{ backgroundColor: colors.cream }}>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm flex items-center justify-between">
-                        <span style={{ color: colors.brown }}>Cash Deposits</span>
-                        {!canAccessModule('cash-deposit') && (
-                          <Lock className="w-4 h-4" style={{ color: colors.brownLight }} />
-                        )}
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      {canAccessModule('cash-deposit') ? (
-                        memberStats?.cashDeposits ? (
-                          <div className="space-y-1">
-                            <p className="text-sm font-semibold" style={{ color: colors.brown }}>
-                              Last Activity
+                    {/* Cash Deposits */}
+                    <Card style={{ backgroundColor: colors.cream }}>
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-sm flex items-center justify-between">
+                          <span style={{ color: colors.brown }}>Cash Deposits</span>
+                          {!(hasRole('manager') && canAccessModule('cash-deposit')) && (
+                            <Lock className="w-4 h-4" style={{ color: colors.brownLight }} />
+                          )}
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        {hasRole('manager') && canAccessModule('cash-deposit') ? (
+                          memberStats?.cashDeposits ? (
+                            <div className="space-y-1">
+                              <p className="text-sm font-semibold" style={{ color: colors.brown }}>
+                                Last Activity
+                              </p>
+                              <p className="text-xs" style={{ color: colors.brownLight }}>
+                                {new Date(memberStats.cashDeposits.lastActivity).toLocaleDateString()}
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="text-sm" style={{ color: colors.brownLight }}>
+                              No cash activity
                             </p>
-                            <p className="text-xs" style={{ color: colors.brownLight }}>
-                              {new Date(memberStats.cashDeposits.lastActivity).toLocaleDateString()}
-                            </p>
-                          </div>
+                          )
                         ) : (
-                          <p className="text-sm" style={{ color: colors.brownLight }}>
-                            No cash activity
-                          </p>
-                        )
-                      ) : (
-                        <div className="space-y-2">
-                          <p className="text-sm" style={{ color: colors.brownLight }}>
-                            Upgrade to view cash deposit data
-                          </p>
-                          <Button
-                            size="sm"
-                            style={{ backgroundColor: colors.gold, color: colors.white }}
-                            onClick={() => setLocation('/billing')}
-                          >
-                            <TrendingUp className="w-3 h-3 mr-1" />
-                            Upgrade
-                          </Button>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
+                          <div className="space-y-2">
+                            <p className="text-sm" style={{ color: colors.brownLight }}>
+                              Upgrade to view cash deposit data
+                            </p>
+                            <Button
+                              size="sm"
+                              style={{ backgroundColor: colors.gold, color: colors.white }}
+                              onClick={() => setLocation('/billing')}
+                            >
+                              <TrendingUp className="w-3 h-3 mr-1" />
+                              Upgrade
+                            </Button>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
 
-                  {/* Maintenance Tasks */}
-                  <Card style={{ backgroundColor: colors.cream }}>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm flex items-center justify-between">
-                        <span style={{ color: colors.brown }}>Maintenance Tasks</span>
-                        {!canAccessModule('equipment-maintenance') && (
-                          <Lock className="w-4 h-4" style={{ color: colors.brownLight }} />
-                        )}
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      {canAccessModule('equipment-maintenance') ? (
-                        memberStats?.maintenanceTasks ? (
-                          <div className="space-y-1">
-                            <p className="text-2xl font-bold" style={{ color: colors.brown }}>
-                              {memberStats.maintenanceTasks.total}
+                    {/* Maintenance Tasks */}
+                    <Card style={{ backgroundColor: colors.cream }}>
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-sm flex items-center justify-between">
+                          <span style={{ color: colors.brown }}>Maintenance Tasks</span>
+                          {!canAccessModule('equipment-maintenance') && (
+                            <Lock className="w-4 h-4" style={{ color: colors.brownLight }} />
+                          )}
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        {canAccessModule('equipment-maintenance') ? (
+                          memberStats?.maintenanceTasks ? (
+                            <div className="space-y-1">
+                              <p className="text-2xl font-bold" style={{ color: colors.brown }}>
+                                {memberStats.maintenanceTasks.total}
+                              </p>
+                              <p className="text-xs" style={{ color: colors.brownLight }}>
+                                total tasks assigned
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="text-sm" style={{ color: colors.brownLight }}>
+                              No maintenance tasks
                             </p>
-                            <p className="text-xs" style={{ color: colors.brownLight }}>
-                              total tasks assigned
-                            </p>
-                          </div>
+                          )
                         ) : (
-                          <p className="text-sm" style={{ color: colors.brownLight }}>
-                            No maintenance tasks
-                          </p>
-                        )
-                      ) : (
-                        <div className="space-y-2">
-                          <p className="text-sm" style={{ color: colors.brownLight }}>
-                            Upgrade to view maintenance stats
-                          </p>
-                          <Button
-                            size="sm"
-                            style={{ backgroundColor: colors.gold, color: colors.white }}
-                            onClick={() => setLocation('/billing')}
-                          >
-                            <TrendingUp className="w-3 h-3 mr-1" />
-                            Upgrade
-                          </Button>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
+                          <div className="space-y-2">
+                            <p className="text-sm" style={{ color: colors.brownLight }}>
+                              Upgrade to view maintenance stats
+                            </p>
+                            <Button
+                              size="sm"
+                              style={{ backgroundColor: colors.gold, color: colors.white }}
+                              onClick={() => setLocation('/billing')}
+                            >
+                              <TrendingUp className="w-3 h-3 mr-1" />
+                              Upgrade
+                            </Button>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
 
-                  {/* Admin Tasks */}
-                  <Card style={{ backgroundColor: colors.cream }}>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm flex items-center justify-between">
-                        <span style={{ color: colors.brown }}>Admin Tasks</span>
-                        {!canAccessModule('admin-tasks') && (
-                          <Lock className="w-4 h-4" style={{ color: colors.brownLight }} />
-                        )}
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      {canAccessModule('admin-tasks') ? (
-                        memberStats?.adminTasks ? (
-                          <div className="space-y-1">
-                            <p className="text-2xl font-bold" style={{ color: colors.brown }}>
-                              {memberStats.adminTasks.completed}
+                    {/* Admin Tasks */}
+                    <Card style={{ backgroundColor: colors.cream }}>
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-sm flex items-center justify-between">
+                          <span style={{ color: colors.brown }}>Admin Tasks</span>
+                          {!(hasRole('manager') && canAccessModule('admin-tasks')) && (
+                            <Lock className="w-4 h-4" style={{ color: colors.brownLight }} />
+                          )}
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        {hasRole('manager') && canAccessModule('admin-tasks') ? (
+                          memberStats?.adminTasks ? (
+                            <div className="space-y-1">
+                              <p className="text-2xl font-bold" style={{ color: colors.brown }}>
+                                {memberStats.adminTasks.completed}
+                              </p>
+                              <p className="text-xs" style={{ color: colors.brownLight }}>
+                                tasks completed
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="text-sm" style={{ color: colors.brownLight }}>
+                              No admin tasks
                             </p>
-                            <p className="text-xs" style={{ color: colors.brownLight }}>
-                              tasks completed
-                            </p>
-                          </div>
+                          )
                         ) : (
-                          <p className="text-sm" style={{ color: colors.brownLight }}>
-                            No admin tasks
-                          </p>
-                        )
-                      ) : (
-                        <div className="space-y-2">
-                          <p className="text-sm" style={{ color: colors.brownLight }}>
-                            Upgrade to view admin task stats
-                          </p>
-                          <Button
-                            size="sm"
-                            style={{ backgroundColor: colors.gold, color: colors.white }}
-                            onClick={() => setLocation('/billing')}
-                          >
-                            <TrendingUp className="w-3 h-3 mr-1" />
-                            Upgrade
-                          </Button>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
+                          <div className="space-y-2">
+                            <p className="text-sm" style={{ color: colors.brownLight }}>
+                              Upgrade to view admin task stats
+                            </p>
+                            <Button
+                              size="sm"
+                              style={{ backgroundColor: colors.gold, color: colors.white }}
+                              onClick={() => setLocation('/billing')}
+                            >
+                              <TrendingUp className="w-3 h-3 mr-1" />
+                              Upgrade
+                            </Button>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Training & Certifications */}
               <TrainingSection employeeId={selectedMember.id} canEdit={canEditDirectory} />

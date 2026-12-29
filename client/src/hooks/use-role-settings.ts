@@ -17,7 +17,12 @@ export type PermissionKey =
   | 'manage_branding'
   | 'manage_locations'
   | 'manage_cash_deposits'
-  | 'approve_timesheets';
+  | 'approve_timesheets'
+  | 'view_team_attendance'
+  | 'view_team_time_off'
+  | 'submit_cash_deposits'
+  | 'publish_operational_documents'
+  | 'edit_team_schedule';
 
 export interface TenantRoleSetting {
   id: string;
@@ -39,6 +44,11 @@ export interface TenantRoleSetting {
   manage_locations: boolean;
   manage_cash_deposits: boolean;
   approve_timesheets: boolean;
+  view_team_attendance: boolean;
+  view_team_time_off: boolean;
+  submit_cash_deposits: boolean;
+  publish_operational_documents: boolean;
+  edit_team_schedule: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -59,6 +69,11 @@ export const ALL_PERMISSIONS: { key: PermissionKey; label: string; category: str
   { key: 'view_reports', label: 'View Reports', category: 'Reporting' },
   { key: 'export_payroll', label: 'Export Payroll', category: 'Reporting' },
   { key: 'approve_timesheets', label: 'Approve Timesheets', category: 'Approvals' },
+  { key: 'view_team_attendance', label: 'View Team Attendance', category: 'Scheduling' },
+  { key: 'view_team_time_off', label: 'View Team Leave Dates', category: 'Scheduling' },
+  { key: 'submit_cash_deposits', label: 'Submit Cash Deposits (No History)', category: 'Operations' },
+  { key: 'publish_operational_documents', label: 'Publish Staff Documents', category: 'Operations' },
+  { key: 'edit_team_schedule', label: 'Edit Team Schedule', category: 'Scheduling' },
 ];
 
 export function useRoleSettings() {
@@ -91,6 +106,7 @@ export function useRoleSettings() {
 
 export function useUpdateRoleSetting() {
   const queryClient = useQueryClient();
+  const { retryProfileFetch } = useAuth();
   return useMutation({
     mutationFn: async ({
       id,
@@ -112,6 +128,7 @@ export function useUpdateRoleSetting() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['role-settings'] });
+      void retryProfileFetch();
     },
   });
 }

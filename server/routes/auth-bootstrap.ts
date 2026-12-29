@@ -48,7 +48,7 @@ export function registerAuthBootstrapRoutes(app: Express): void {
         : Promise.resolve({ data: [], error: null }),
       admin
         .from('user_tenant_assignments')
-        .select('tenant:tenants!inner(*)')
+        .select('role,tenant:tenants!inner(*)')
         .eq('user_id', userId)
         .eq('is_active', true),
     ]);
@@ -77,6 +77,12 @@ export function registerAuthBootstrapRoutes(app: Express): void {
     const activeTenant = locations.find((location) => location.id === requestedLocationId) || primaryTenant;
     const activeTenantId = activeTenant.id as string;
 
+    const locationRole =
+      activeTenantId === primaryTenantId
+        ? profile.role
+        : (assignmentsResult.data?.find((a) => (a.tenant as unknown as { id: string })?.id === activeTenantId)?.role ??
+          (isOwner ? 'owner' : 'employee'));
+
     const caller = getSupabaseForUser(req.headers.authorization!.slice(7));
     const [brandingResult, modulesResult, roleSettingsResult] = await Promise.all([
       admin.from('tenant_branding').select('*').eq('tenant_id', activeTenantId).maybeSingle(),
@@ -98,7 +104,7 @@ export function registerAuthBootstrapRoutes(app: Express): void {
     }
 
     return res.json({
-      profile,
+      profile: { ...profile, role: locationRole },
       platformAdmin: adminResult.data || null,
       primaryTenant,
       tenant: activeTenant,

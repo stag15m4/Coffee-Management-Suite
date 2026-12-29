@@ -8,7 +8,7 @@ import { registerObjectStorageRoutes } from './objectStorageRoutes';
 import { db } from './db';
 import { sql } from 'drizzle-orm';
 import ical from 'node-ical';
-import { getSupabaseAdmin } from './supabaseAdmin';
+import { getSupabaseAdmin, getSupabaseForUser } from './supabaseAdmin';
 import crypto from 'crypto';
 import rateLimit from 'express-rate-limit';
 import * as qboService from './qboService';
@@ -16,19 +16,15 @@ import logger from './logger';
 import { squareSyncRequestSchema } from './squareSyncRequest';
 
 // Import shared helpers from route modules
-import {
-  getUserIdFromRequest,
-  getTrustedBaseUrl,
-  getTenantIdForUser,
-  requirePlatformAdmin,
-  enforceMapLimit,
-} from './routes/core';
+import { getUserIdFromRequest, getTrustedBaseUrl, requirePlatformAdmin, enforceMapLimit } from './routes/core';
 
 // Import the route module registrar
 import { registerAllRouteModules } from './routes/index';
 
 // Coffee Order Email Schema
 const sendOrderEmailSchema = z.object({
+  tenantId: z.string().uuid(),
+  vendorId: z.string().uuid(),
   vendorEmail: z.string().email(),
   // New: multiple CC addresses. `ccEmail` kept for backward compatibility with
   // older clients (a single address, possibly comma-separated).
@@ -63,6 +59,12 @@ const sendFeedbackEmailSchema = z.object({
   tenantId: z.string().optional(),
   tenantName: z.string().optional(),
 });
+
+async function getCostingTenant(userId: string): Promise<string | null> {
+  const result = await db.execute(sql`SELECT tenant_id FROM user_profiles
+    WHERE id = ${userId}::uuid AND is_active = true AND role IN ('manager','owner') LIMIT 1`);
+  return (result.rows[0] as { tenant_id?: string } | undefined)?.tenant_id ?? null;
+}
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
   // =====================================================
@@ -100,7 +102,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     `);
     const accessRow = access.rows[0] as { effective_role?: string | null } | undefined;
     const role = accessRow?.effective_role ?? undefined;
-    if (!role) return res.status(403).json({ error: 'Tenant access denied' });
+    if (!role || !['owner', 'manager'].includes(role))
+      return res.status(403).json({ error: 'Management access required' });
 
     // The browser supplies its local calendar date so month boundaries preserve
     // the store user's calendar rather than Railway's server timezone.
@@ -259,7 +262,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get(api.ingredients.list.path, async (req, res) => {
     const { userId } = await getUserIdFromRequest(req);
     if (!userId) return res.status(401).json({ error: 'Authentication required' });
-    const tenantId = await getTenantIdForUser(userId);
+    const tenantId = await getCostingTenant(userId);
     if (!tenantId) return res.status(403).json({ error: 'No tenant association found' });
     const ingredients = await storage.getIngredients(tenantId);
     res.json(ingredients);
@@ -269,7 +272,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const { userId } = await getUserIdFromRequest(req);
       if (!userId) return res.status(401).json({ error: 'Authentication required' });
-      const tenantId = await getTenantIdForUser(userId);
+      const tenantId = await getCostingTenant(userId);
       if (!tenantId) return res.status(403).json({ error: 'No tenant association found' });
       const input = api.ingredients.create.input.parse(req.body);
       const ingredient = await storage.createIngredient({ ...input, tenantId });
@@ -289,7 +292,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get(api.ingredients.get.path, async (req, res) => {
     const { userId } = await getUserIdFromRequest(req);
     if (!userId) return res.status(401).json({ error: 'Authentication required' });
-    const ingredient = await storage.getIngredient(req.params.id);
+    const tenantId = await getCostingTenant(userId);
+    if (!tenantId) return res.status(403).json({ error: 'Management access required' });
+    const ingredient = await storage.getIngredient(req.params.id, tenantId);
     if (!ingredient) {
       return res.status(404).json({ message: 'Ingredient not found' });
     }
@@ -300,8 +305,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const { userId } = await getUserIdFromRequest(req);
       if (!userId) return res.status(401).json({ error: 'Authentication required' });
+      const tenantId = await getCostingTenant(userId);
+      if (!tenantId) return res.status(403).json({ error: 'Management access required' });
       const input = api.ingredients.update.input.parse(req.body);
-      const ingredient = await storage.updateIngredient(req.params.id, input);
+      const ingredient = await storage.updateIngredient(req.params.id, { ...input, tenantId }, tenantId);
       if (!ingredient) {
         return res.status(404).json({ message: 'Ingredient not found' });
       }
@@ -321,7 +328,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.delete(api.ingredients.delete.path, async (req, res) => {
     const { userId } = await getUserIdFromRequest(req);
     if (!userId) return res.status(401).json({ error: 'Authentication required' });
-    await storage.deleteIngredient(req.params.id);
+    const tenantId = await getCostingTenant(userId);
+    if (!tenantId) return res.status(403).json({ error: 'Management access required' });
+    await storage.deleteIngredient(req.params.id, tenantId);
     res.status(204).end();
   });
 
@@ -337,6 +346,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }
 
       const data = sendOrderEmailSchema.parse(req.body);
+      const caller = getSupabaseForUser(req.headers.authorization!.slice(7));
+      const { data: allowed, error: accessError } = await caller.rpc('can_access_tenant', {
+        check_tenant_id: data.tenantId,
+      });
+      const { data: management } = await caller.rpc('active_management_user', { t: data.tenantId });
+      const { data: delegated } = await caller.rpc('supervisor_can', { t: data.tenantId, capability: 'manage_orders' });
+      const { data: modules } = await caller.rpc('get_tenant_enabled_modules', { p_tenant_id: data.tenantId });
+      if (accessError || !allowed || !(management || delegated) || !modules?.includes('bulk-ordering')) {
+        return res.status(403).json({ success: false, error: 'Order permission required' });
+      }
+      // Never use client-supplied recipients; only the configured vendor at this location.
+      const { data: vendor, error: vendorError } = await caller
+        .from('tenant_coffee_vendors')
+        .select('contact_email,cc_email,display_name')
+        .eq('id', data.vendorId)
+        .eq('tenant_id', data.tenantId)
+        .single();
+      if (vendorError || !vendor?.contact_email || !z.string().email().safeParse(vendor.contact_email).success) {
+        return res.status(400).json({ success: false, error: 'Configured vendor email required' });
+      }
+      data.vendorEmail = vendor.contact_email;
+      data.ccEmails = vendor.cc_email ? [vendor.cc_email] : [];
+      data.vendorName = vendor.display_name;
 
       // Normalize the CC list: accept the new array or the legacy single field,
       // allow comma/semicolon-separated entries, trim, dedupe (case-insensitive),
@@ -475,7 +507,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get(api.recipes.list.path, async (req, res) => {
     const { userId } = await getUserIdFromRequest(req);
     if (!userId) return res.status(401).json({ error: 'Authentication required' });
-    const tenantId = await getTenantIdForUser(userId);
+    const tenantId = await getCostingTenant(userId);
     if (!tenantId) return res.status(403).json({ error: 'No tenant association found' });
     const recipes = await storage.getRecipes(tenantId);
     res.json(recipes);
@@ -485,7 +517,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const { userId } = await getUserIdFromRequest(req);
       if (!userId) return res.status(401).json({ error: 'Authentication required' });
-      const tenantId = await getTenantIdForUser(userId);
+      const tenantId = await getCostingTenant(userId);
       if (!tenantId) return res.status(403).json({ error: 'No tenant association found' });
       const input = api.recipes.create.input.parse(req.body);
       const recipe = await storage.createRecipe({ ...input, tenantId });
@@ -505,7 +537,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get(api.recipes.get.path, async (req, res) => {
     const { userId } = await getUserIdFromRequest(req);
     if (!userId) return res.status(401).json({ error: 'Authentication required' });
-    const recipe = await storage.getRecipe(req.params.id);
+    const tenantId = await getCostingTenant(userId);
+    if (!tenantId) return res.status(403).json({ error: 'Management access required' });
+    const recipe = await storage.getRecipe(req.params.id, tenantId);
     if (!recipe) {
       return res.status(404).json({ message: 'Recipe not found' });
     }
@@ -516,8 +550,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const { userId } = await getUserIdFromRequest(req);
       if (!userId) return res.status(401).json({ error: 'Authentication required' });
+      const tenantId = await getCostingTenant(userId);
+      if (!tenantId) return res.status(403).json({ error: 'Management access required' });
       const input = api.recipes.update.input.parse(req.body);
-      const recipe = await storage.updateRecipe(req.params.id, input);
+      const recipe = await storage.updateRecipe(req.params.id, { ...input, tenantId }, tenantId);
       if (!recipe) {
         return res.status(404).json({ message: 'Recipe not found' });
       }
@@ -537,7 +573,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.delete(api.recipes.delete.path, async (req, res) => {
     const { userId } = await getUserIdFromRequest(req);
     if (!userId) return res.status(401).json({ error: 'Authentication required' });
-    await storage.deleteRecipe(req.params.id);
+    const tenantId = await getCostingTenant(userId);
+    if (!tenantId) return res.status(403).json({ error: 'Management access required' });
+    await storage.deleteRecipe(req.params.id, tenantId);
     res.status(204).end();
   });
 
@@ -549,7 +587,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const { userId } = await getUserIdFromRequest(req);
       if (!userId) return res.status(401).json({ error: 'Authentication required' });
-      const tenantId = await getTenantIdForUser(userId);
+      const tenantId = await getCostingTenant(userId);
       if (!tenantId) return res.status(403).json({ error: 'No tenant association found' });
       const recipeId = req.params.recipeId;
       const bodySchema = api.recipeIngredients.create.input.extend({
@@ -558,6 +596,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
       const input = bodySchema.parse({ ...req.body, recipeId });
 
+      if (
+        !(await storage.getRecipe(recipeId, tenantId)) ||
+        !(await storage.getIngredient(input.ingredientId, tenantId))
+      ) {
+        return res.status(404).json({ error: 'Recipe or ingredient not found' });
+      }
       const item = await storage.addRecipeIngredient({ ...input, tenantId });
       res.status(201).json(item);
     } catch (err) {
@@ -575,7 +619,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.delete(api.recipeIngredients.delete.path, async (req, res) => {
     const { userId } = await getUserIdFromRequest(req);
     if (!userId) return res.status(401).json({ error: 'Authentication required' });
-    await storage.deleteRecipeIngredient(req.params.id);
+    const tenantId = await getCostingTenant(userId);
+    if (!tenantId) return res.status(403).json({ error: 'Management access required' });
+    await storage.deleteRecipeIngredient(req.params.id, tenantId);
     res.status(204).end();
   });
 

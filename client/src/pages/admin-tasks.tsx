@@ -1,3 +1,4 @@
+import { StaffTasks } from '@/components/supervisor/ShiftDuties';
 import { getErrorMessage } from '@/lib/utils';
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -170,6 +171,11 @@ function formatDueDate(date: string | null): string {
 }
 
 export default function AdminTasks() {
+  const { hasRole, tenant } = useAuth();
+  return hasRole('manager') ? <ManagerAdminTasks /> : <StaffTasks key={tenant?.id} />;
+}
+
+function ManagerAdminTasks() {
   const { tenant, profile, branding, primaryTenant } = useAuth();
 
   // Location-aware branding

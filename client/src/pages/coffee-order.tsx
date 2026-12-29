@@ -56,7 +56,8 @@ interface OrderHistoryItem {
 }
 
 export default function CoffeeOrder() {
-  const { tenant, branding, primaryTenant } = useAuth();
+  const { tenant, branding, primaryTenant, hasRole } = useAuth();
+  const canConfigure = hasRole('manager');
   const queryClient = useQueryClient();
 
   // Location-aware branding
@@ -603,7 +604,7 @@ export default function CoffeeOrder() {
   const sendOrder = async () => {
     if (!selectedVendor?.contact_email) {
       toast({ title: 'Please set vendor email in Settings', variant: 'destructive' });
-      setShowSettings(true);
+      if (canConfigure) setShowSettings(true);
       return;
     }
 
@@ -638,6 +639,8 @@ export default function CoffeeOrder() {
         method: 'POST',
         headers: await getAuthHeaders(),
         body: JSON.stringify({
+          tenantId: tenant?.id,
+          vendorId: selectedVendor.id,
           vendorEmail: selectedVendor.contact_email,
           ccEmails: (selectedVendor.cc_email || '')
             .split(/[;,]/)
@@ -1196,21 +1199,23 @@ export default function CoffeeOrder() {
         )}
 
         <div className="flex gap-3 mb-6 flex-wrap">
-          <button
-            onClick={() => {
-              setShowSettings(!showSettings);
-              setShowHistory(false);
-            }}
-            className="px-5 py-2 rounded-md text-sm font-medium transition-all"
-            style={{
-              backgroundColor: showSettings ? colors.gold : colors.white,
-              color: showSettings ? colors.white : colors.brown,
-              border: `1px solid ${colors.creamDark}`,
-            }}
-            data-testid="button-settings"
-          >
-            Settings
-          </button>
+          {canConfigure && (
+            <button
+              onClick={() => {
+                setShowSettings(!showSettings);
+                setShowHistory(false);
+              }}
+              className="px-5 py-2 rounded-md text-sm font-medium transition-all"
+              style={{
+                backgroundColor: showSettings ? colors.gold : colors.white,
+                color: showSettings ? colors.white : colors.brown,
+                border: `1px solid ${colors.creamDark}`,
+              }}
+              data-testid="button-settings"
+            >
+              Settings
+            </button>
+          )}
           <button
             onClick={() => {
               setShowHistory(!showHistory);
@@ -1241,7 +1246,7 @@ export default function CoffeeOrder() {
         </div>
 
         {/* ==================== SETTINGS PANEL ==================== */}
-        {showSettings && (
+        {canConfigure && showSettings && (
           <div
             className="rounded-lg p-6 mb-5"
             style={{
@@ -1774,18 +1779,22 @@ export default function CoffeeOrder() {
                 No vendors configured yet
               </h3>
               <p className="text-sm max-w-sm mx-auto" style={{ color: colors.brownLight }}>
-                Add a vendor in Settings to start placing orders.
+                {canConfigure
+                  ? 'Add a vendor in Settings to start placing orders.'
+                  : 'Ask a manager to configure a vendor.'}
               </p>
-              <button
-                onClick={() => {
-                  setShowSettings(true);
-                  setAddingVendor(true);
-                }}
-                className="px-6 py-3 rounded-lg font-semibold"
-                style={{ backgroundColor: colors.gold, color: colors.white }}
-              >
-                Add Your First Vendor
-              </button>
+              {canConfigure && (
+                <button
+                  onClick={() => {
+                    setShowSettings(true);
+                    setAddingVendor(true);
+                  }}
+                  className="px-6 py-3 rounded-lg font-semibold"
+                  style={{ backgroundColor: colors.gold, color: colors.white }}
+                >
+                  Add Your First Vendor
+                </button>
+              )}
             </div>
           ) : !hasProducts ? (
             <div className="text-center py-10 space-y-3">
@@ -1794,16 +1803,20 @@ export default function CoffeeOrder() {
                 No products configured yet
               </h3>
               <p className="text-sm max-w-sm mx-auto" style={{ color: colors.brownLight }}>
-                Add products for {vendorName} in Settings to start placing orders.
+                {canConfigure
+                  ? `Add products for ${vendorName} in Settings to start placing orders.`
+                  : 'Ask a manager to configure products.'}
               </p>
-              <button
-                onClick={() => setShowSettings(true)}
-                className="px-6 py-3 rounded-lg font-semibold"
-                style={{ backgroundColor: colors.gold, color: colors.white }}
-                data-testid="button-goto-settings"
-              >
-                Configure Products
-              </button>
+              {canConfigure && (
+                <button
+                  onClick={() => setShowSettings(true)}
+                  className="px-6 py-3 rounded-lg font-semibold"
+                  style={{ backgroundColor: colors.gold, color: colors.white }}
+                  data-testid="button-goto-settings"
+                >
+                  Configure Products
+                </button>
+              )}
             </div>
           ) : (
             <>

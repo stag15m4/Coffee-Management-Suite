@@ -67,9 +67,9 @@ export function registerSpecialEventRoutes(app: Express): void {
         return res.status(403).json({ error: 'Not authorized for this tenant' });
       }
 
-      const allowedRoles = ['lead', 'manager', 'owner'];
+      const allowedRoles = ['manager', 'owner'];
       if (!allowedRoles.includes(profile.role)) {
-        return res.status(403).json({ error: 'Insufficient role. Requires lead, manager, or owner.' });
+        return res.status(403).json({ error: 'Insufficient role. Requires manager or owner.' });
       }
 
       const eventResult = await db.execute(sql`
