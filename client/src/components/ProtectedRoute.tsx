@@ -137,7 +137,10 @@ export function ProtectedRoute({ children, requiredRole, module }: ProtectedRout
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="text-center p-8 rounded-xl bg-card shadow-lg">
           <h2 className="text-xl font-semibold mb-2 text-foreground">Access Denied</h2>
-          <p className="text-muted-foreground">You don't have permission to access this module.</p>
+          <p className="text-muted-foreground mb-4">You don't have permission to access this module.</p>
+          <Link href="/">
+            <Button>Go to Dashboard</Button>
+          </Link>
         </div>
       </div>
     );
