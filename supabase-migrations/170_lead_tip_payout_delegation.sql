@@ -31,11 +31,11 @@ DO $$ DECLARE tbl text; BEGIN
   END LOOP;
 END $$;
 
--- Removing a mistaken hours entry, moving a week, and removing an event are
--- existing parts of the payout workflow; the older policies were manager-only.
+-- The lead delegation never includes deletion, including legacy policies
+-- that once let leads delete roster rows.
 DO $$ DECLARE tbl text; BEGIN
-  FOREACH tbl IN ARRAY ARRAY['tip_weekly_data','tip_employee_hours','special_events','special_event_hours'] LOOP
-    EXECUTE format('CREATE POLICY delegated_tip_delete ON public.%I FOR DELETE TO authenticated USING (supervisor_can(tenant_id, ''manage_tip_payouts''))',tbl);
+  FOREACH tbl IN ARRAY ARRAY['tip_weekly_data','tip_employee_hours','tip_employees','special_events','special_event_hours'] LOOP
+    EXECUTE format('CREATE POLICY tip_delete_management_only ON public.%I AS RESTRICTIVE FOR DELETE TO authenticated USING (active_management_user(tenant_id))',tbl);
   END LOOP;
 END $$;
 
