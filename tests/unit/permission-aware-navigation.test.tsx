@@ -144,6 +144,16 @@ describe('permission-aware navigation', () => {
       'dashboard',
     ]);
   });
+  it('shows full Tip Payouts only to explicitly delegated leads', () => {
+    const enabled: ModuleId[] = ['tip-payout'];
+    expect(renderNavigation('lead', enabled).nav.primaryItems.map((item) => item.id)).toEqual(['dashboard']);
+    const settings = [{ role: 'lead', manage_tip_payouts: true }] as TenantRoleSetting[];
+    const { nav } = renderNavigation('lead', enabled, false, settings);
+    expect(nav.primaryItems.map((item) => item.id)).toEqual(['dashboard', 'tip-payout']);
+    expect(renderNavigation('employee', enabled, false, settings).nav.primaryItems.map((item) => item.id)).toEqual([
+      'dashboard',
+    ]);
+  });
   it('masks the actual PIN in rendered markup until intentionally revealed', () => {
     const html = renderToStaticMarkup(<KioskPin pin="7539" />);
     expect(html).not.toContain('7539');
