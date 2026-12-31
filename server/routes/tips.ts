@@ -5,6 +5,7 @@ import { z } from 'zod';
 import logger from '../logger';
 import { getUserIdFromRequest, logAuditEvent } from './core';
 import { sendTipPayoutStatementEmail } from '../resend';
+import { canManageTipPayouts } from './tip-access';
 
 const CC_FEE_RATE = 0.035;
 
@@ -124,9 +125,8 @@ export function registerTipRoutes(app: Express): void {
       }
 
       // Require manager or owner
-      const allowedRoles = ['manager', 'owner'];
-      if (!allowedRoles.includes(profile.role)) {
-        return res.status(403).json({ error: 'Insufficient role. Requires manager or owner.' });
+      if (!(await canManageTipPayouts(userId, body.tenantId, profile.role))) {
+        return res.status(403).json({ error: 'Tip payout access required.' });
       }
 
       const tenantId = body.tenantId;
@@ -269,8 +269,8 @@ export function registerTipRoutes(app: Express): void {
       }
 
       // Only manager or owner can approve payouts
-      if (!['manager', 'owner'].includes(profile.role)) {
-        return res.status(403).json({ error: 'Only managers or owners can approve payouts.' });
+      if (!(await canManageTipPayouts(userId, body.tenantId, profile.role))) {
+        return res.status(403).json({ error: 'Tip payout access required.' });
       }
 
       // Server-side re-validation: fetch actual DB data to verify the submitted numbers
@@ -471,8 +471,8 @@ export function registerTipRoutes(app: Express): void {
         return res.status(403).json({ error: 'Not authorized for this tenant' });
       }
 
-      if (!['manager', 'owner'].includes(profile.role)) {
-        return res.status(403).json({ error: 'Only managers or owners can send tip payout statements.' });
+      if (!(await canManageTipPayouts(userId, body.tenantId, profile.role))) {
+        return res.status(403).json({ error: 'Tip payout access required.' });
       }
 
       const approvalResult = await db.execute(sql`
