@@ -8,6 +8,7 @@ export const SUPERVISOR_PERMISSIONS = {
   submit_cash_deposits: 'cash-deposit',
   manage_tasks: 'admin-tasks',
   manage_orders: 'bulk-ordering',
+  manage_tip_payouts: 'tip-payout',
   publish_operational_documents: 'document-library',
 } as const satisfies Partial<Record<PermissionKey, ModuleId>>;
 
@@ -36,7 +37,8 @@ export function roleCanAccessModule(
 ): boolean {
   if (!role || !enabled.includes(module)) return false;
   if (rank[role] < rank.manager) {
-    if (module === 'tip-payout' || module === 'reporting') return false;
+    if (module === 'reporting') return false;
+    if (module === 'tip-payout') return supervisorHasPermission(role, settings, enabled, 'manage_tip_payouts');
     if (module === 'admin-tasks') return true;
     if (module === 'cash-deposit') return supervisorHasPermission(role, settings, enabled, 'submit_cash_deposits');
     if (module === 'bulk-ordering') return supervisorHasPermission(role, settings, enabled, 'manage_orders');
