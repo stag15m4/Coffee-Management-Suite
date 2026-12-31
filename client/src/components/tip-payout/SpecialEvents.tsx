@@ -15,9 +15,10 @@ interface SpecialEventsProps {
   tenantId: string;
   companyName: string;
   allEmployees: TipEmployee[];
+  canDelete?: boolean;
 }
 
-export function SpecialEvents({ colors, tenantId, companyName, allEmployees }: SpecialEventsProps) {
+export function SpecialEvents({ colors, tenantId, companyName, allEmployees, canDelete = true }: SpecialEventsProps) {
   const { toast } = useToast();
   const [events, setEvents] = useState<SpecialEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,6 +79,7 @@ export function SpecialEvents({ colors, tenantId, companyName, allEmployees }: S
   };
 
   const deleteEvent = async (event: SpecialEvent) => {
+    if (!canDelete) return;
     if (!window.confirm(`Delete "${event.name}"? This removes its logged hours too.`)) return;
     try {
       const { error } = await supabase.from('special_events').delete().eq('id', event.id).eq('tenant_id', tenantId);
@@ -175,6 +177,7 @@ export function SpecialEvents({ colors, tenantId, companyName, allEmployees }: S
             allEmployees={allEmployees}
             onChanged={loadEvents}
             onDelete={() => deleteEvent(event)}
+            canDelete={canDelete}
           />
         ))}
       </div>

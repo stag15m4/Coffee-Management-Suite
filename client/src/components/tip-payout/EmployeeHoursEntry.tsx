@@ -25,6 +25,7 @@ interface EmployeeHoursEntryProps {
   savingHours: boolean;
   onEditEmployee: (name: string, hours: number) => void;
   onDeleteEmployee: (name: string) => void;
+  canDelete?: boolean;
   onAddNewEmployee: () => void;
   onImportFromTimeclock: () => void;
 }
@@ -49,6 +50,7 @@ export function EmployeeHoursEntry({
   savingHours,
   onEditEmployee,
   onDeleteEmployee,
+  canDelete = true,
   onAddNewEmployee,
   onImportFromTimeclock,
 }: EmployeeHoursEntryProps) {
@@ -127,14 +129,14 @@ export function EmployeeHoursEntry({
                     >
                       <Pencil className="w-3.5 h-3.5" style={{ color: colors.brownLight }} />
                     </button>
-                    <button
+                    {canDelete && <button
                       tabIndex={-1}
                       onClick={() => onDeleteEmployee(name)}
                       className="p-1 rounded hover:bg-red-50"
                       aria-label={`Delete hours for ${name}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" style={{ color: colors.red }} />
-                    </button>
+                    </button>}
                   </div>
                 </TableCell>
               </TableRow>

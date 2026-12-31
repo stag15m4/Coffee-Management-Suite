@@ -47,7 +47,8 @@ import { colors } from '@/lib/colors';
 import { ModuleIntroNudge } from '@/components/onboarding/ModuleIntroNudge';
 
 export default function TipPayout() {
-  const { tenant, branding, primaryTenant } = useAuth();
+  const { tenant, branding, primaryTenant, hasRole } = useAuth();
+  const canDelete = hasRole('manager');
   const { toast } = useToast();
 
   // Location-aware branding
@@ -447,6 +448,7 @@ export default function TipPayout() {
   };
 
   const deleteHours = async (employeeName: string) => {
+    if (!canDelete) return;
     if (!tenant?.id) return;
     const employee = employees.find((e) => e.name === employeeName);
     if (!employee) return;
@@ -990,7 +992,7 @@ export default function TipPayout() {
               ccAfterFee={ccAfterFee}
               onSaveTips={saveTips}
               savingTips={savingTips}
-              onMoveWeek={() => setMoveWeekDialogOpen(true)}
+              onMoveWeek={canDelete ? () => setMoveWeekDialogOpen(true) : undefined}
               hasData={cashTotal > 0 || ccTotal > 0 || Object.keys(employeeHours).length > 0}
             />
 
@@ -1036,6 +1038,7 @@ export default function TipPayout() {
                   savingHours={savingHours}
                   onEditEmployee={editEmployee}
                   onDeleteEmployee={deleteHours}
+                  canDelete={canDelete}
                   onAddNewEmployee={() => setManageDialogOpen(true)}
                   onImportFromTimeclock={handleImportClick}
                 />
@@ -1103,6 +1106,7 @@ export default function TipPayout() {
               tenantId={tenant?.id || ''}
               companyName={companyName}
               allEmployees={allEmployees}
+              canDelete={canDelete}
             />
           </CardContent>
         </Card>

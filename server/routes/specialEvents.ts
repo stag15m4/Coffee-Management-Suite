@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import { db } from '../db';
+import { canManageTipPayouts } from './tip-access';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import logger from '../logger';
@@ -67,9 +68,8 @@ export function registerSpecialEventRoutes(app: Express): void {
         return res.status(403).json({ error: 'Not authorized for this tenant' });
       }
 
-      const allowedRoles = ['manager', 'owner'];
-      if (!allowedRoles.includes(profile.role)) {
-        return res.status(403).json({ error: 'Insufficient role. Requires manager or owner.' });
+      if (!(await canManageTipPayouts(userId, body.tenantId, profile.role))) {
+        return res.status(403).json({ error: 'Tip payout access required.' });
       }
 
       const eventResult = await db.execute(sql`
@@ -184,8 +184,8 @@ export function registerSpecialEventRoutes(app: Express): void {
         return res.status(403).json({ error: 'Not authorized for this tenant' });
       }
 
-      if (!['manager', 'owner'].includes(profile.role)) {
-        return res.status(403).json({ error: 'Only managers or owners can approve payouts.' });
+      if (!(await canManageTipPayouts(userId, body.tenantId, profile.role))) {
+        return res.status(403).json({ error: 'Tip payout access required.' });
       }
 
       const eventResult = await db.execute(sql`
@@ -359,8 +359,8 @@ export function registerSpecialEventRoutes(app: Express): void {
         return res.status(403).json({ error: 'Not authorized for this tenant' });
       }
 
-      if (!['manager', 'owner'].includes(profile.role)) {
-        return res.status(403).json({ error: 'Only managers or owners can send tip payout statements.' });
+      if (!(await canManageTipPayouts(userId, body.tenantId, profile.role))) {
+        return res.status(403).json({ error: 'Tip payout access required.' });
       }
 
       const eventResult = await db.execute(sql`

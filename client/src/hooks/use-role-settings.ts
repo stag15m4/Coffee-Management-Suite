@@ -14,6 +14,7 @@ export type PermissionKey =
   | 'manage_equipment'
   | 'manage_tasks'
   | 'manage_orders'
+  | 'manage_tip_payouts'
   | 'manage_branding'
   | 'manage_locations'
   | 'manage_cash_deposits'
@@ -40,6 +41,7 @@ export interface TenantRoleSetting {
   manage_equipment: boolean;
   manage_tasks: boolean;
   manage_orders: boolean;
+  manage_tip_payouts: boolean;
   manage_branding: boolean;
   manage_locations: boolean;
   manage_cash_deposits: boolean;
@@ -62,6 +64,7 @@ export const ALL_PERMISSIONS: { key: PermissionKey; label: string; category: str
   { key: 'manage_equipment', label: 'Manage Equipment', category: 'Content' },
   { key: 'manage_tasks', label: 'Manage Tasks', category: 'Content' },
   { key: 'manage_orders', label: 'Manage Orders', category: 'Content' },
+  { key: 'manage_tip_payouts', label: 'Manage Tip Payouts', category: 'Operations' },
   { key: 'manage_users', label: 'Manage Users', category: 'Admin' },
   { key: 'manage_branding', label: 'Manage Branding', category: 'Admin' },
   { key: 'manage_locations', label: 'Manage Locations', category: 'Admin' },
