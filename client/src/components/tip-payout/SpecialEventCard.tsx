@@ -22,6 +22,7 @@ interface SpecialEventCardProps {
   allEmployees: TipEmployee[];
   onChanged: () => void;
   onDelete: () => void;
+  canDelete?: boolean;
 }
 
 export function SpecialEventCard({
@@ -32,6 +33,7 @@ export function SpecialEventCard({
   allEmployees,
   onChanged,
   onDelete,
+  canDelete = true,
 }: SpecialEventCardProps) {
   const { toast } = useToast();
   const [expanded, setExpanded] = useState(false);
@@ -164,6 +166,7 @@ export function SpecialEventCard({
   };
 
   const deleteHours = async (employeeId: string) => {
+    if (!canDelete) return;
     try {
       const { error } = await supabase
         .from('special_event_hours')
@@ -323,7 +326,7 @@ export function SpecialEventCard({
               Not approved
             </span>
           )}
-          {!isApproved && (
+          {!isApproved && canDelete && (
             <button
               type="button"
               onClick={onDelete}
@@ -418,14 +421,14 @@ export function SpecialEventCard({
                               >
                                 <Pencil className="w-3.5 h-3.5" style={{ color: colors.brownLight }} />
                               </button>
-                              <button
+                              {canDelete && <button
                                 tabIndex={-1}
                                 onClick={() => deleteHours(employeeId)}
                                 className="p-1 rounded hover:bg-red-50"
                                 aria-label={`Remove ${employeeNameById.get(employeeId)}`}
                               >
                                 <Trash2 className="w-3.5 h-3.5" style={{ color: colors.red }} />
-                              </button>
+                              </button>}
                             </div>
                           )}
                         </TableCell>
