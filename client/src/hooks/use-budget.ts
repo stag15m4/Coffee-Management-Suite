@@ -1,3 +1,4 @@
+import type { IncrementalProfitReport } from '@shared/incrementalOperatingProfit';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase-queries';
@@ -460,5 +461,24 @@ export function useQboSyncActuals() {
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: keys.lineItems(vars.fiscalYearId, vars.tenantId) });
     },
+  });
+}
+
+export function useIncrementalOperatingProfit(tenantId: string, asOf: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['incremental-operating-profit', tenantId, asOf],
+    queryFn: async (): Promise<IncrementalProfitReport> => {
+      const params = new URLSearchParams({ tenantId, as_of: asOf });
+      const res = await apiFetchWithAuth(`/api/qbo/incremental-operating-profit?${params}`);
+      if (!res.ok) {
+        const body = await res.json();
+        throw new Error(body.message || body.error || 'Operating profit is unavailable.');
+      }
+      return res.json();
+    },
+    enabled: enabled && !!tenantId && !!asOf,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }

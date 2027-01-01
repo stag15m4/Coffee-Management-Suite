@@ -11,6 +11,7 @@ import {
   useBudgetLineItems,
   useQboStatus,
   useQboSyncActuals,
+  useIncrementalOperatingProfit,
 } from '@/hooks/use-budget';
 import { buildAccountTree, ACCOUNT_TYPE_ORDER, MONTH_LABELS } from './types';
 import type { AccountType, ChartOfAccount } from './types';
@@ -32,6 +33,18 @@ export default function ActualsTab({ tenantId, coaTenantId }: Props) {
   const [selectedFYId, setSelectedFYId] = useState<string>('');
   const selectedFY = fiscalYears.find((fy) => fy.id === selectedFYId) || fiscalYears[0];
   const fyId = selectedFY?.id || '';
+  const today = new Date();
+  const localDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const asOf =
+    selectedFY && selectedFY.year <= today.getFullYear()
+      ? selectedFY.year === today.getFullYear()
+        ? localDate
+        : `${selectedFY.year}-12-31`
+      : '';
+  const incremental = useIncrementalOperatingProfit(tenantId, asOf, !!qboStatus?.connected);
+  const profit = incremental.data;
+  const money = (n: number) =>
+    n.toLocaleString('en-US', { style: 'currency', currency: profit?.current.currency || 'USD' });
 
   const { data: lineItems = [], isLoading: _loadingLines } = useBudgetLineItems(fyId, tenantId);
 
@@ -273,6 +286,64 @@ export default function ActualsTab({ tenantId, coaTenantId }: Props) {
           </span>
         )}
       </div>
+
+      {selectedFY && asOf && qboStatus?.connected && (
+        <section
+          className="rounded-xl p-4 space-y-3"
+          style={{ backgroundColor: colors.white, border: `1px solid ${colors.creamDark}` }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-lg font-semibold" style={{ color: colors.brown }}>
+              Incremental operating profit
+            </h3>
+            <Button variant="outline" size="sm" disabled={incremental.isFetching} onClick={() => incremental.refetch()}>
+              <RefreshCw className={`w-4 h-4 mr-1 ${incremental.isFetching ? 'animate-spin' : ''}`} /> Refresh
+            </Button>
+          </div>
+          {incremental.isPending ? (
+            <p className="text-sm">Loading QuickBooks actuals…</p>
+          ) : incremental.isError ? (
+            <p className="text-sm" role="alert">
+              {getErrorMessage(incremental.error)}
+            </p>
+          ) : (
+            profit && (
+              <>
+                <p className="text-xs" style={{ color: colors.brownLight }}>
+                  QuickBooks · {profit.current.basis} basis · {profit.periods.current.startDate} to{' '}
+                  {profit.periods.current.endDate} vs {profit.periods.prior.startDate} to {profit.periods.prior.endDate}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <div className="text-sm">Revenue change</div>
+                    <div className="text-xl font-semibold">{money(profit.revenueChange)}</div>
+                  </div>
+                  <div>
+                    <div className="text-sm">Operating profit change</div>
+                    <div className="text-xl font-semibold">{money(profit.operatingProfitChange)}</div>
+                  </div>
+                  <div>
+                    <div className="text-sm">Incremental margin</div>
+                    <div className="text-xl font-semibold">
+                      {profit.incrementalOperatingMarginPercent === null
+                        ? 'N/A'
+                        : `${profit.incrementalOperatingMarginPercent.toFixed(1)}%`}
+                    </div>
+                  </div>
+                </div>
+                <div className="text-sm">
+                  Operating profit: {money(profit.prior.operatingProfit)} → {money(profit.current.operatingProfit)}
+                </div>
+                <p className="text-xs" style={{ color: colors.brownLight }}>
+                  {profit.marginUnavailableReason || 'Additional operating profit divided by additional revenue.'}{' '}
+                  Excludes non-operating and balance-sheet activity as classified in QuickBooks. Current-year figures
+                  may change as books are updated.
+                </p>
+              </>
+            )
+          )}
+        </section>
+      )}
 
       {!selectedFY ? (
         <div

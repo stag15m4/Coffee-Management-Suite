@@ -18,6 +18,7 @@ import { getApiAuth } from '../service-auth';
 import { parseAllowedTenantIds } from '../service-auth-core';
 import { logAuditEvent } from './core';
 import logger from '../logger';
+import { yearOverYearPeriods } from '../../shared/incrementalOperatingProfit';
 import {
   computeDailyHours,
   addDaysToDateString,
@@ -447,6 +448,41 @@ export function registerAlfredRoutes(app: Express): void {
   } else {
     logger.info(`Alfred service routes enabled (scoped to ${allowedCount} tenant(s))`);
   }
+
+  /** Read-only financial KPI. Requires the existing Alfred service token and tenant allowlist. */
+  app.get('/api/alfred/incremental-operating-profit', async (req: Request, res: Response) => {
+    try {
+      const auth = await getApiAuth(req);
+      if (!auth.authenticated || !auth.isServiceToken) {
+        return res.status(401).json({ message: 'Valid X-Alfred-Token required.' });
+      }
+      if (auth.tenantForbidden) {
+        return res.status(403).json({ message: 'Alfred is not authorized for that tenant.' });
+      }
+      if (!auth.tenantId) {
+        return res.status(400).json({ message: 'Specify tenant_id from the authorized tenant list.' });
+      }
+      const asOf = req.query.as_of;
+      try {
+        yearOverYearPeriods(asOf);
+      } catch {
+        return res.status(400).json({ message: 'as_of must be a real YYYY-MM-DD date.' });
+      }
+      const { getIncrementalOperatingProfit } = await import('../qboService');
+      const report = await getIncrementalOperatingProfit(auth.tenantId, asOf as string);
+      return res.json({
+        tenant_id: auth.tenantId,
+        message: 'Actual QuickBooks year-over-year operating profit comparison.',
+        ...report,
+      });
+    } catch {
+      logger.error('Unable to retrieve incremental operating profit from QuickBooks');
+      return res.status(502).json({
+        message:
+          'QuickBooks operating profit is unavailable. Check the connection and report coverage; do not estimate missing actuals.',
+      });
+    }
+  });
 
   /**
    * GET /api/alfred/ingredients

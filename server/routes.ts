@@ -12,6 +12,7 @@ import { getSupabaseAdmin, getSupabaseForUser } from './supabaseAdmin';
 import crypto from 'crypto';
 import rateLimit from 'express-rate-limit';
 import * as qboService from './qboService';
+import { yearOverYearPeriods } from '../shared/incrementalOperatingProfit';
 import logger from './logger';
 import { squareSyncRequestSchema } from './squareSyncRequest';
 
@@ -1871,6 +1872,25 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (error: any) {
       logger.error({ err: error }, 'QBO status error');
       res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  // GET /api/qbo/incremental-operating-profit — signed actuals, matching calendar YTD
+  app.get('/api/qbo/incremental-operating-profit', qboRateLimit, async (req, res) => {
+    try {
+      const auth = await verifyBudgetAdmin(req, res);
+      if (!auth) return;
+      const asOf = req.query.as_of;
+      try {
+        yearOverYearPeriods(asOf);
+      } catch {
+        return res.status(400).json({ message: 'as_of must be a real YYYY-MM-DD date.' });
+      }
+      return res.json(await qboService.getIncrementalOperatingProfit(auth.tenantId, asOf as string));
+    } catch {
+      return res
+        .status(502)
+        .json({ message: 'QuickBooks operating profit is unavailable. Check the connection and report coverage.' });
     }
   });
 
